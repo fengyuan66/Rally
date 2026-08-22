@@ -5,18 +5,19 @@ import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 
 interface ReviewStandingProps {
-  /** Whose standing to show. */
-  userId: Id<"users">;
-  /** Who is looking. Comments come back only when this matches `userId`. */
-  viewerId?: Id<"users">;
+  /**
+   * Whose standing to show. Omit for the signed-in user's own standing, which
+   * is the only case where individual comments come back.
+   */
+  userId?: Id<"users">;
 }
 
 /**
  * The aggregate standing on the about-me profile (plan.md section 2 + 3.5):
  * one number a stranger can read before joining a Notion with this person.
  */
-export function ReviewStanding({ userId, viewerId }: ReviewStandingProps) {
-  const standing = useQuery(api.reviews.standing, { userId, viewerId });
+export function ReviewStanding({ userId }: ReviewStandingProps) {
+  const standing = useQuery(api.reviews.standing, userId ? { userId } : {});
 
   if (standing === undefined) {
     return <p className="text-sm text-neutral-400">Loading standing…</p>;

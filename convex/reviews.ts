@@ -1,15 +1,20 @@
 import { mutation, query, QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { Doc, Id } from "./_generated/dataModel";
+import { publicProfile, requireUserId } from "./identity";
 
 const MAX_COMMENT_LENGTH = 500;
 // How many recent reviews the profile standing carries back with it.
 const RECENT_LIMIT = 5;
 
 // Every rule that decides whether a review may be written lives here, so the
-// mutation and the query that drives the UI can never disagree. The client is
-// told *why* it can't review (for a helpful message), but it is never the
-// thing that decides.
+// mutation and the query that drives the UI can never disagree. The caller is
+// never passed in — it comes from ctx.auth via requireUserId, like every other
+// module since M3.
+//
+// This deliberately does not reuse `requireMember` from identity.ts: that
+// helper throws, and the review panel needs to *render* the reason a user
+// can't review yet ("Reviews open after the Notion closes") rather than crash.
 type Eligibility =
   | { ok: true; notion: Doc<"notions">; members: Doc<"members">[] }
   | { ok: false; reason: string; notion: Doc<"notions"> | null; members: Doc<"members">[] };
@@ -40,27 +45,27 @@ async function checkReviewer(
 }
 
 /**
- * Writes (or edits) one member's review of one other member of one Notion.
+ * Writes (or edits) the caller's review of one other member of one Notion.
  *
- * Rejects, server-side: a Notion that is still open, a reviewer who was not a
- * member, a subject who was not a member, a self-review, and a rating outside
- * 1-5. Re-submitting patches the existing row, so the
- * (notion, reviewer, subject) triple stays unique.
+ * Rejects, server-side: a caller who isn't signed in, a Notion that is still
+ * open, a reviewer who was not a member, a subject who was not a member, a
+ * self-review, and a rating outside 1-5. Re-submitting patches the existing
+ * row, so the (notion, reviewer, subject) triple stays unique.
  */
 export const submit = mutation({
   args: {
     notionId: v.id("notions"),
-    reviewerId: v.id("users"),
     subjectId: v.id("users"),
     rating: v.number(),
     comment: v.string(),
     showedUp: v.boolean(),
   },
   handler: async (ctx, args) => {
-    const eligibility = await checkReviewer(ctx, args.notionId, args.reviewerId);
+    const reviewerId = await requireUserId(ctx);
+    const eligibility = await checkReviewer(ctx, args.notionId, reviewerId);
     if (!eligibility.ok) throw new Error(eligibility.reason);
 
-    if (args.subjectId === args.reviewerId) {
+    if (args.subjectId === reviewerId) {
       throw new Error("You can't review yourself.");
     }
     if (!eligibility.members.some((m) => m.userId === args.subjectId)) {
@@ -78,7 +83,7 @@ export const submit = mutation({
       .withIndex("by_notion_and_reviewer_and_subject", (q) =>
         q
           .eq("notionId", args.notionId)
-          .eq("reviewerId", args.reviewerId)
+          .eq("reviewerId", reviewerId)
           .eq("subjectId", args.subjectId),
       )
       .unique();
@@ -95,7 +100,7 @@ export const submit = mutation({
 
     return await ctx.db.insert("reviews", {
       notionId: args.notionId,
-      reviewerId: args.reviewerId,
+      reviewerId,
       subjectId: args.subjectId,
       rating: args.rating,
       comment,
@@ -108,8 +113,9 @@ export const submit = mutation({
 
 /** Withdraw a review you wrote. Only the author can remove it. */
 export const withdraw = mutation({
-  args: { reviewId: v.id("reviews"), reviewerId: v.id("users") },
-  handler: async (ctx, { reviewId, reviewerId }) => {
+  args: { reviewId: v.id("reviews") },
+  handler: async (ctx, { reviewId }) => {
+    const reviewerId = await requireUserId(ctx);
     const review = await ctx.db.get(reviewId);
     if (!review) return;
     if (review.reviewerId !== reviewerId) {
@@ -121,62 +127,68 @@ export const withdraw = mutation({
 
 /**
  * Drives the review panel in the closed-room state. Returns the same
- * eligibility verdict the mutation enforces, the roster of people this user
- * may review (with the review they already left, if any), and the reviews
- * this user received in this Notion.
+ * eligibility verdict the mutation enforces, the roster of people the caller
+ * may review (with the review they already left, if any), and the reviews the
+ * caller received in this Notion.
  *
  * A user sees their own drafts and their own received reviews — never one
  * member's review of another member.
  */
 export const forNotion = query({
-  args: { notionId: v.id("notions"), userId: v.id("users") },
-  handler: async (ctx, { notionId, userId }) => {
+  args: { notionId: v.id("notions") },
+  handler: async (ctx, { notionId }) => {
+    const userId = await requireUserId(ctx);
     const eligibility = await checkReviewer(ctx, notionId, userId);
 
-    const mine = eligibility.ok
-      ? await ctx.db
-          .query("reviews")
-          .withIndex("by_notion_and_reviewer", (q) =>
-            q.eq("notionId", notionId).eq("reviewerId", userId),
-          )
-          .collect()
-      : [];
+    if (!eligibility.ok) {
+      return {
+        canReview: false as const,
+        reason: eligibility.reason,
+        state: eligibility.notion?.state ?? null,
+        subjects: [],
+        received: [],
+        submittedCount: 0,
+      };
+    }
+
+    const mine = await ctx.db
+      .query("reviews")
+      .withIndex("by_notion_and_reviewer", (q) =>
+        q.eq("notionId", notionId).eq("reviewerId", userId),
+      )
+      .collect();
     const bySubject = new Map(mine.map((r) => [r.subjectId, r]));
 
-    const subjects = eligibility.ok
-      ? await Promise.all(
-          eligibility.members
-            .filter((m) => m.userId !== userId)
-            .map(async (m) => ({
-              userId: m.userId,
-              user: await ctx.db.get(m.userId),
-              myReview: bySubject.get(m.userId) ?? null,
-            })),
-        )
-      : [];
+    const subjects = await Promise.all(
+      eligibility.members
+        .filter((m) => m.userId !== userId)
+        .map(async (m) => ({
+          userId: m.userId,
+          user: publicProfile(await ctx.db.get(m.userId)),
+          myReview: bySubject.get(m.userId) ?? null,
+        })),
+    );
 
     // Received reviews are shown to the subject without the reviewer's
     // identity, so honest feedback doesn't cost anyone the group chat.
-    const received = eligibility.ok
-      ? (
-          await ctx.db
-            .query("reviews")
-            .withIndex("by_notion", (q) => q.eq("notionId", notionId))
-            .collect()
-        )
-          .filter((r) => r.subjectId === userId)
-          .map((r) => ({
-            _id: r._id,
-            rating: r.rating,
-            comment: r.comment,
-            showedUp: r.showedUp,
-          }))
-      : [];
+    const received = (
+      await ctx.db
+        .query("reviews")
+        .withIndex("by_notion", (q) => q.eq("notionId", notionId))
+        .collect()
+    )
+      .filter((r) => r.subjectId === userId)
+      .map((r) => ({
+        _id: r._id,
+        rating: r.rating,
+        comment: r.comment,
+        showedUp: r.showedUp,
+      }));
 
     return {
-      canReview: eligibility.ok,
-      reason: eligibility.ok ? null : eligibility.reason,
-      state: eligibility.notion?.state ?? null,
+      canReview: true as const,
+      reason: null,
+      state: eligibility.notion.state,
       subjects,
       received,
       submittedCount: mine.length,
@@ -186,15 +198,20 @@ export const forNotion = query({
 
 /**
  * A user's aggregate standing across every Notion they took part in — the
- * number the about-me profile shows. Individual comments come back only for
- * the user reading their own profile.
+ * number the about-me profile shows, and what a stranger can read before
+ * joining a Notion with them. Individual comments come back only when the
+ * caller is reading their own standing.
  */
 export const standing = query({
-  args: { userId: v.id("users"), viewerId: v.optional(v.id("users")) },
-  handler: async (ctx, { userId, viewerId }) => {
+  args: { userId: v.optional(v.id("users")) },
+  handler: async (ctx, args) => {
+    const callerId = await requireUserId(ctx);
+    // Defaults to the caller's own standing.
+    const subjectId = args.userId ?? callerId;
+
     const reviews = await ctx.db
       .query("reviews")
-      .withIndex("by_subject", (q) => q.eq("subjectId", userId))
+      .withIndex("by_subject", (q) => q.eq("subjectId", subjectId))
       .collect();
 
     if (reviews.length === 0) {
@@ -214,7 +231,7 @@ export const standing = query({
     );
 
     const recent =
-      viewerId === userId
+      subjectId === callerId
         ? await Promise.all(
             [...reviews]
               .sort((a, b) => b.createdAt - a.createdAt)

@@ -2,8 +2,11 @@ import { internalMutation, mutation, query, MutationCtx } from "./_generated/ser
 import { v } from "convex/values";
 import { Id } from "./_generated/dataModel";
 import { haversineMeters } from "./geo";
+import { publicProfile, requireOwner, requireUserId } from "./identity";
 
-const createArgs = {
+// The creator is never a client argument: `create` takes it from ctx.auth and
+// `createInternal` is only reachable from the AI action, which does the same.
+const notionFields = {
   title: v.string(),
   blurb: v.string(),
   mood: v.string(),
@@ -14,7 +17,6 @@ const createArgs = {
   walkMinutes: v.number(),
   type: v.union(v.literal("public"), v.literal("private"), v.literal("business")),
   origin: v.union(v.literal("ai"), v.literal("user")),
-  createdBy: v.id("users"),
   invitedUserIds: v.array(v.id("users")),
 };
 
@@ -35,6 +37,16 @@ async function insertNotion(
     invitedUserIds: Id<"users">[];
   },
 ) {
+  // The RALLY flow permits public Notions only after ID verification. Keep
+  // this rule on the server so a modified client cannot expose an unverified
+  // user's activity publicly.
+  if (args.type === "public") {
+    const creator = await ctx.db.get(args.createdBy);
+    if (!creator?.idVerified) {
+      throw new Error("Complete ID verification before creating a public Notion");
+    }
+  }
+
   const notionId = await ctx.db.insert("notions", {
     title: args.title,
     blurb: args.blurb,
@@ -69,6 +81,7 @@ async function insertNotion(
 export const open = query({
   args: { lat: v.number(), lng: v.number(), radiusMeters: v.number() },
   handler: async (ctx, args) => {
+    await requireUserId(ctx);
     const candidates = await ctx.db
       .query("notions")
       .withIndex("by_state", (q) => q.eq("state", "open"))
@@ -83,6 +96,7 @@ export const open = query({
 export const get = query({
   args: { notionId: v.id("notions") },
   handler: async (ctx, { notionId }) => {
+    await requireUserId(ctx);
     const notion = await ctx.db.get(notionId);
     if (!notion) return null;
 
@@ -91,8 +105,9 @@ export const get = query({
       .withIndex("by_notion", (q) => q.eq("notionId", notionId))
       .collect();
 
+    // Members see each other's about-me profile, not each other's email.
     const members = await Promise.all(
-      memberRows.map(async (m) => ({ ...m, user: await ctx.db.get(m.userId) })),
+      memberRows.map(async (m) => ({ ...m, user: publicProfile(await ctx.db.get(m.userId)) })),
     );
 
     return { notion, members };
@@ -101,20 +116,30 @@ export const get = query({
 
 // Used by the RALLY flow (a user builds a Notion by hand).
 export const create = mutation({
-  args: createArgs,
-  handler: insertNotion,
+  args: notionFields,
+  handler: async (ctx, args) => {
+    const createdBy = await requireUserId(ctx);
+    return await insertNotion(ctx, { ...args, createdBy });
+  },
 });
 
 // Same insert logic, callable from the ai.ts action (actions can't touch
-// ctx.db directly) — the AI Notion builder's insert path.
+// ctx.db directly) — the AI Notion builder's insert path. `createdBy` is an
+// argument here because the action already resolved it from ctx.auth, and
+// internal functions aren't reachable from a client.
 export const createInternal = internalMutation({
-  args: createArgs,
+  args: { ...notionFields, createdBy: v.id("users") },
   handler: insertNotion,
 });
 
 export const join = mutation({
-  args: { notionId: v.id("notions"), userId: v.id("users") },
-  handler: async (ctx, { notionId, userId }) => {
+  args: { notionId: v.id("notions") },
+  handler: async (ctx, { notionId }) => {
+    const userId = await requireUserId(ctx);
+    const notion = await ctx.db.get(notionId);
+    if (!notion) throw new Error("Notion not found");
+    if (notion.state === "closed") throw new Error("This Notion is closed");
+
     const existing = await ctx.db
       .query("members")
       .withIndex("by_notion_and_user", (q) => q.eq("notionId", notionId).eq("userId", userId))
@@ -126,11 +151,9 @@ export const join = mutation({
 });
 
 export const close = mutation({
-  args: { notionId: v.id("notions"), userId: v.id("users") },
-  handler: async (ctx, { notionId, userId }) => {
-    const notion = await ctx.db.get(notionId);
-    if (!notion) throw new Error("Notion not found");
-    if (notion.createdBy !== userId) throw new Error("Only the owner can close this Notion");
+  args: { notionId: v.id("notions") },
+  handler: async (ctx, { notionId }) => {
+    await requireOwner(ctx, notionId);
     await ctx.db.patch(notionId, { state: "closed" });
   },
 });

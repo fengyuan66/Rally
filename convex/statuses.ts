@@ -1,13 +1,13 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { haversineMeters } from "./geo";
+import { publicProfile, requireUserId } from "./identity";
 
 // A status counts as stale after this long with no re-broadcast.
 const STALE_MS = 30 * 60 * 1000;
 
 export const broadcast = mutation({
   args: {
-    userId: v.id("users"),
     mood: v.string(),
     freeText: v.string(),
     lat: v.number(),
@@ -15,13 +15,14 @@ export const broadcast = mutation({
     radiusMeters: v.number(),
   },
   handler: async (ctx, args) => {
+    const userId = await requireUserId(ctx);
     const existing = await ctx.db
       .query("statuses")
-      .withIndex("by_user", (q) => q.eq("userId", args.userId))
+      .withIndex("by_user", (q) => q.eq("userId", userId))
       .unique();
 
     const row = {
-      userId: args.userId,
+      userId,
       mood: args.mood,
       freeText: args.freeText,
       lat: args.lat,
@@ -40,8 +41,9 @@ export const broadcast = mutation({
 });
 
 export const clear = mutation({
-  args: { userId: v.id("users") },
-  handler: async (ctx, { userId }) => {
+  args: {},
+  handler: async (ctx) => {
+    const userId = await requireUserId(ctx);
     const existing = await ctx.db
       .query("statuses")
       .withIndex("by_user", (q) => q.eq("userId", userId))
@@ -51,16 +53,17 @@ export const clear = mutation({
 });
 
 // Plain bounding-box + haversine filter, not the geospatial component —
-// see plan.md §6 for why that's deferred.
+// see plan.md §6 for why that's deferred. The caller is always excluded from
+// their own results, so `excludeUserId` is no longer a client argument.
 export const nearby = query({
   args: {
     lat: v.number(),
     lng: v.number(),
     radiusMeters: v.number(),
-    excludeUserId: v.optional(v.id("users")),
     limit: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
+    const viewerId = await requireUserId(ctx);
     const cutoff = Date.now() - STALE_MS;
     const active = await ctx.db
       .query("statuses")
@@ -70,7 +73,7 @@ export const nearby = query({
     const withinRange = active.filter(
       (s) =>
         (s.isDemo || s.lastSeenAt >= cutoff) &&
-        s.userId !== args.excludeUserId &&
+        s.userId !== viewerId &&
         haversineMeters(args.lat, args.lng, s.lat, s.lng) <= args.radiusMeters,
     );
 
@@ -79,7 +82,7 @@ export const nearby = query({
     return await Promise.all(
       limited.map(async (s) => ({
         status: s,
-        user: await ctx.db.get(s.userId),
+        user: publicProfile(await ctx.db.get(s.userId)),
       })),
     );
   },

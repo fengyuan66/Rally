@@ -1,20 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
+import { useAuthActions } from "@convex-dev/auth/react";
 import { api } from "@/convex/_generated/api";
-import { Id } from "@/convex/_generated/dataModel";
+import { useCurrentUser } from "@/lib/currentUser";
 import { ReviewStanding } from "@/components/ReviewStanding";
 
-interface ProfileEditorProps {
-  userId: Id<"users">;
-}
-
-// Lets the current dev user view and edit their about-me profile
-// (plan.md section 2). Reads live via api.users.get, saves via
-// api.users.updateProfile.
-export function ProfileEditor({ userId }: ProfileEditorProps) {
-  const user = useQuery(api.users.get, { userId });
+// Lets the signed-in user view and edit their own about-me profile
+// (plan.md section 2). It takes no userId: `api.users.me` reads the caller
+// from ctx.auth, and `updateProfile` patches that same row.
+export function ProfileEditor() {
+  const { user } = useCurrentUser();
+  const { signOut } = useAuthActions();
   const updateProfile = useMutation(api.users.updateProfile);
 
   const [editing, setEditing] = useState(false);
@@ -29,7 +27,7 @@ export function ProfileEditor({ userId }: ProfileEditorProps) {
     }
   }, [user, editing]);
 
-  if (user === undefined) {
+  if (!user) {
     return (
       <div className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-xl">
         <p className="text-sm text-neutral-500">Loading profile…</p>
@@ -37,18 +35,10 @@ export function ProfileEditor({ userId }: ProfileEditorProps) {
     );
   }
 
-  if (user === null) {
-    return (
-      <div className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-xl">
-        <p className="text-sm text-neutral-500">Profile not found.</p>
-      </div>
-    );
-  }
-
   async function handleSave() {
     setSaving(true);
     try {
-      await updateProfile({ userId, name, blurb });
+      await updateProfile({ name, blurb });
       setEditing(false);
     } finally {
       setSaving(false);
@@ -83,9 +73,16 @@ export function ProfileEditor({ userId }: ProfileEditorProps) {
         <div className="mt-3 border-t border-neutral-200 pt-3">
           <p className="text-xs font-semibold uppercase tracking-wide text-neutral-400">Standing</p>
           <div className="mt-1">
-            <ReviewStanding userId={userId} viewerId={userId} />
+            <ReviewStanding />
           </div>
         </div>
+        <p className="mt-2 truncate text-xs text-neutral-400">{user.email}</p>
+        <button
+          onClick={() => void signOut()}
+          className="mt-2 w-full rounded-xl border border-neutral-300 py-1.5 text-sm font-semibold text-neutral-600"
+        >
+          Sign out
+        </button>
       </div>
     );
   }

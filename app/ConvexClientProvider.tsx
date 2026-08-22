@@ -1,6 +1,7 @@
 "use client";
 
-import { ConvexProvider, ConvexReactClient } from "convex/react";
+import { ConvexAuthProvider } from "@convex-dev/auth/react";
+import { ConvexReactClient } from "convex/react";
 import { ReactNode } from "react";
 
 const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
@@ -15,5 +16,8 @@ export function ConvexClientProvider({ children }: { children: ReactNode }) {
       </div>
     );
   }
-  return <ConvexProvider client={convex}>{children}</ConvexProvider>;
+  // ConvexAuthProvider (not ConvexProvider) so every query and mutation carries
+  // the signed-in user's token — that token is what ctx.auth reads on the
+  // server, and it is now the only source of caller identity (plan.md M3).
+  return <ConvexAuthProvider client={convex}>{children}</ConvexAuthProvider>;
 }

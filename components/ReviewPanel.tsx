@@ -7,7 +7,6 @@ import { Id } from "@/convex/_generated/dataModel";
 
 interface ReviewPanelProps {
   notionId: Id<"notions">;
-  userId: Id<"users">;
 }
 
 function Stars({
@@ -42,11 +41,9 @@ function Stars({
 // every rule before it writes.
 function SubjectRow({
   notionId,
-  userId,
   subject,
 }: {
   notionId: Id<"notions">;
-  userId: Id<"users">;
   subject: {
     userId: Id<"users">;
     user: { name: string } | null;
@@ -76,7 +73,6 @@ function SubjectRow({
     try {
       await submit({
         notionId,
-        reviewerId: userId,
         subjectId: subject.userId,
         rating,
         comment,
@@ -117,7 +113,7 @@ function SubjectRow({
             Edit
           </button>
           <button
-            onClick={() => withdraw({ reviewId: saved._id, reviewerId: userId })}
+            onClick={() => void withdraw({ reviewId: saved._id })}
             className="rounded-lg border border-neutral-300 px-3 py-1 text-xs font-semibold text-neutral-500"
           >
             Withdraw
@@ -190,8 +186,8 @@ function SubjectRow({
  * server says this user is allowed to do — if `canReview` is false it shows
  * the server's reason instead of a form.
  */
-export function ReviewPanel({ notionId, userId }: ReviewPanelProps) {
-  const data = useQuery(api.reviews.forNotion, { notionId, userId });
+export function ReviewPanel({ notionId }: ReviewPanelProps) {
+  const data = useQuery(api.reviews.forNotion, { notionId });
 
   if (data === undefined) {
     return <p className="text-sm text-neutral-500">Loading reviews…</p>;
@@ -220,12 +216,7 @@ export function ReviewPanel({ notionId, userId }: ReviewPanelProps) {
       ) : (
         <div className="space-y-2">
           {data.subjects.map((subject) => (
-            <SubjectRow
-              key={subject.userId}
-              notionId={notionId}
-              userId={userId}
-              subject={subject}
-            />
+            <SubjectRow key={subject.userId} notionId={notionId} subject={subject} />
           ))}
         </div>
       )}

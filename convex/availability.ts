@@ -1,6 +1,7 @@
 import { MutationCtx, mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { Doc, Id } from "./_generated/dataModel";
+import { requireMember } from "./identity";
 import {
   MAX_POLL_DATES,
   MAX_SLOTS_PER_DAY,
@@ -66,7 +67,6 @@ function normalizeSlots(slots: number[], slotCount: number): number[] {
 export const createPoll = mutation({
   args: {
     notionId: v.id("notions"),
-    createdBy: v.id("users"),
     title: v.string(),
     dates: v.array(v.string()),
     startMinute: v.number(),
@@ -75,6 +75,7 @@ export const createPoll = mutation({
     timeZone: v.string(),
   },
   handler: async (ctx, args) => {
+    const createdBy = await requireMember(ctx, args.notionId);
     const title = args.title.trim() || "When can everyone make it?";
     const dates = normalizeDates(args.dates);
     validateWindow(args.startMinute, args.endMinute, args.slotMinutes);
@@ -87,7 +88,7 @@ export const createPoll = mutation({
       endMinute: args.endMinute,
       slotMinutes: args.slotMinutes,
       timeZone: args.timeZone,
-      createdBy: args.createdBy,
+      createdBy,
       createdAt: Date.now(),
     });
   },
@@ -96,6 +97,7 @@ export const createPoll = mutation({
 export const listForNotion = query({
   args: { notionId: v.id("notions") },
   handler: async (ctx, { notionId }) => {
+    await requireMember(ctx, notionId);
     const polls = await ctx.db
       .query("availabilityPolls")
       .withIndex("by_notion", (q) => q.eq("notionId", notionId))
@@ -116,6 +118,7 @@ export const pollResults = query({
   handler: async (ctx, { pollId }) => {
     const poll = await ctx.db.get(pollId);
     if (!poll) return null;
+    await requireMember(ctx, poll.notionId);
 
     const rows = await ctx.db
       .query("availabilityEntries")
@@ -165,12 +168,14 @@ export const pollResults = query({
 export const setAvailability = mutation({
   args: {
     pollId: v.id("availabilityPolls"),
-    userId: v.id("users"),
     days: v.array(dayAvailabilityValidator),
   },
-  handler: async (ctx, { pollId, userId, days }) => {
+  handler: async (ctx, { pollId, days }) => {
     const poll = await ctx.db.get(pollId);
     if (!poll) throw new Error("Poll not found");
+    // Always the caller's own row: painting used to accept any userId, so one
+    // member could rewrite another's availability.
+    const userId = await requireMember(ctx, poll.notionId);
     const slotCount = slotCountFor(poll);
     const now = Date.now();
 
@@ -209,8 +214,11 @@ export const setAvailability = mutation({
 });
 
 export const clearMyAvailability = mutation({
-  args: { pollId: v.id("availabilityPolls"), userId: v.id("users") },
-  handler: async (ctx, { pollId, userId }) => {
+  args: { pollId: v.id("availabilityPolls") },
+  handler: async (ctx, { pollId }) => {
+    const poll = await ctx.db.get(pollId);
+    if (!poll) return null;
+    const userId = await requireMember(ctx, poll.notionId);
     const mine = await ctx.db
       .query("availabilityEntries")
       .withIndex("by_poll_and_user", (q) => q.eq("pollId", pollId).eq("userId", userId))
@@ -228,14 +236,14 @@ export const clearMyAvailability = mutation({
 export const finalizeSlot = mutation({
   args: {
     pollId: v.id("availabilityPolls"),
-    userId: v.id("users"),
     date: v.string(),
     slotIndex: v.number(),
     startTime: v.number(),
   },
-  handler: async (ctx, { pollId, userId, date, slotIndex, startTime }) => {
+  handler: async (ctx, { pollId, date, slotIndex, startTime }) => {
     const poll = await ctx.db.get(pollId);
     if (!poll) throw new Error("Poll not found");
+    const userId = await requireMember(ctx, poll.notionId);
     if (poll.createdBy !== userId) throw new Error("Only the poll's creator can lock a time");
     if (!poll.dates.includes(date)) throw new Error("That date isn't in this poll");
     const slotCount = slotCountFor(poll);
@@ -271,10 +279,11 @@ export const finalizeSlot = mutation({
 });
 
 export const unfinalizePoll = mutation({
-  args: { pollId: v.id("availabilityPolls"), userId: v.id("users") },
-  handler: async (ctx, { pollId, userId }) => {
+  args: { pollId: v.id("availabilityPolls") },
+  handler: async (ctx, { pollId }) => {
     const poll = await ctx.db.get(pollId);
     if (!poll) throw new Error("Poll not found");
+    const userId = await requireMember(ctx, poll.notionId);
     if (poll.createdBy !== userId) throw new Error("Only the poll's creator can unlock a time");
 
     await dropMirroredSlot(ctx, poll.finalizedSlotId);
@@ -289,10 +298,11 @@ export const unfinalizePoll = mutation({
 });
 
 export const deletePoll = mutation({
-  args: { pollId: v.id("availabilityPolls"), userId: v.id("users") },
-  handler: async (ctx, { pollId, userId }) => {
+  args: { pollId: v.id("availabilityPolls") },
+  handler: async (ctx, { pollId }) => {
     const poll = await ctx.db.get(pollId);
     if (!poll) return null;
+    const userId = await requireMember(ctx, poll.notionId);
     if (poll.createdBy !== userId) throw new Error("Only the poll's creator can delete it");
 
     const rows = await ctx.db

@@ -7,10 +7,9 @@ import { Id } from "@/convex/_generated/dataModel";
 
 interface VotingPanelProps {
   notionId: Id<"notions">;
-  userId: Id<"users">;
 }
 
-export function VotingPanel({ notionId, userId }: VotingPanelProps) {
+export function VotingPanel({ notionId }: VotingPanelProps) {
   const votes = useQuery(api.votes.listForNotion, { notionId });
   const createVote = useMutation(api.votes.createVote);
 
@@ -37,7 +36,7 @@ export function VotingPanel({ notionId, userId }: VotingPanelProps) {
     }
     setCreating(true);
     try {
-      await createVote({ notionId, createdBy: userId, question: question.trim(), options: trimmedOptions });
+      await createVote({ notionId, question: question.trim(), options: trimmedOptions });
       setQuestion("");
       setOptions(["", ""]);
       setShowForm(false);
@@ -97,15 +96,16 @@ export function VotingPanel({ notionId, userId }: VotingPanelProps) {
           <p className="text-sm text-neutral-400">No votes yet.</p>
         )}
         {votes?.map((v) => (
-          <VoteCard key={v._id} voteId={v._id} userId={userId} />
+          <VoteCard key={v._id} voteId={v._id} />
         ))}
       </div>
     </div>
   );
 }
 
-function VoteCard({ voteId, userId }: { voteId: Id<"votes">; userId: Id<"users"> }) {
-  const results = useQuery(api.votes.results, { voteId, userId });
+function VoteCard({ voteId }: { voteId: Id<"votes"> }) {
+  // `myOptionIndex` in the result is the signed-in user's own ballot.
+  const results = useQuery(api.votes.results, { voteId });
   const castBallot = useMutation(api.votes.castBallot);
   const [voting, setVoting] = useState<number | null>(null);
 
@@ -116,7 +116,7 @@ function VoteCard({ voteId, userId }: { voteId: Id<"votes">; userId: Id<"users">
   async function handleVote(optionIndex: number) {
     setVoting(optionIndex);
     try {
-      await castBallot({ voteId, userId, optionIndex });
+      await castBallot({ voteId, optionIndex });
     } finally {
       setVoting(null);
     }

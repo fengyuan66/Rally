@@ -16,8 +16,11 @@ import {
 
 interface SchedulingPanelProps {
   notionId: Id<"notions">;
+  /** Only for "is this mine?" comparisons in the grid — never sent to a mutation. */
   userId: Id<"users">;
 }
+
+type NotionOnlyProps = Pick<SchedulingPanelProps, "notionId">;
 
 // Two layers, in order of commitment: paint a grid to find the overlap, then
 // propose and pick concrete times. Locking a poll's winner drops a row into
@@ -52,7 +55,7 @@ export function SchedulingPanel({ notionId, userId }: SchedulingPanelProps) {
       {layer === "availability" ? (
         <AvailabilityLayer notionId={notionId} userId={userId} />
       ) : (
-        <QuickPickLayer notionId={notionId} userId={userId} />
+        <QuickPickLayer notionId={notionId} />
       )}
     </div>
   );
@@ -75,7 +78,6 @@ function AvailabilityLayer({ notionId, userId }: SchedulingPanelProps) {
       {creating ? (
         <NewPollForm
           notionId={notionId}
-          userId={userId}
           onDone={() => setCreating(false)}
         />
       ) : (
@@ -100,9 +102,8 @@ const DATE_CHIP_COUNT = 14;
 
 function NewPollForm({
   notionId,
-  userId,
   onDone,
-}: SchedulingPanelProps & { onDone: () => void }) {
+}: NotionOnlyProps & { onDone: () => void }) {
   const createPoll = useMutation(api.availability.createPoll);
 
   const [title, setTitle] = useState("");
@@ -150,7 +151,6 @@ function NewPollForm({
     try {
       await createPoll({
         notionId,
-        createdBy: userId,
         title,
         dates: selected,
         startMinute,
@@ -295,8 +295,8 @@ function MinuteSelect({
   );
 }
 
-function QuickPickLayer({ notionId, userId }: SchedulingPanelProps) {
-  const slots = useQuery(api.schedule.listForNotion, { notionId, userId });
+function QuickPickLayer({ notionId }: NotionOnlyProps) {
+  const slots = useQuery(api.schedule.listForNotion, { notionId });
   const proposeSlot = useMutation(api.schedule.proposeSlot);
   const pickSlot = useMutation(api.schedule.pickSlot);
 
@@ -312,7 +312,7 @@ function QuickPickLayer({ notionId, userId }: SchedulingPanelProps) {
 
     setSubmitting(true);
     try {
-      await proposeSlot({ notionId, label: label.trim(), startTime, proposedBy: userId });
+      await proposeSlot({ notionId, label: label.trim(), startTime });
       setLabel("");
       setDatetime("");
     } finally {
@@ -342,7 +342,7 @@ function QuickPickLayer({ notionId, userId }: SchedulingPanelProps) {
               </p>
             </div>
             <button
-              onClick={() => pickSlot({ slotId: slot._id, userId })}
+              onClick={() => pickSlot({ slotId: slot._id })}
               className={
                 slot.pickedByMe
                   ? "rounded-xl bg-blue-600 px-3 py-1 text-sm font-semibold text-white"
