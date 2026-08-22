@@ -30,3 +30,21 @@ export const get = query({
     return await ctx.db.get(userId);
   },
 });
+
+// Lets a user edit their about-me profile (plan.md section 2). Only the
+// fields provided are patched, so callers can update name/blurb independently.
+export const updateProfile = mutation({
+  args: {
+    userId: v.id("users"),
+    name: v.optional(v.string()),
+    blurb: v.optional(v.string()),
+  },
+  handler: async (ctx, { userId, name, blurb }) => {
+    const patch: Record<string, string> = {};
+    if (name !== undefined) patch.name = name.trim();
+    if (blurb !== undefined) patch.blurb = blurb.trim();
+    if (Object.keys(patch).length > 0) {
+      await ctx.db.patch(userId, patch);
+    }
+  },
+});
