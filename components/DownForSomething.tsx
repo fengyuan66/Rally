@@ -8,14 +8,13 @@ import { Id } from "@/convex/_generated/dataModel";
 import { MOODS, MoodId } from "@/lib/moods";
 import { NotionCard } from "./NotionCard";
 
-const DEFAULT_RADIUS_METERS = 1600;
-
 interface DownForSomethingProps {
   userId: Id<"users">;
   location: { lat: number; lng: number } | null;
+  radiusMeters: number;
 }
 
-export function DownForSomething({ userId, location }: DownForSomethingProps) {
+export function DownForSomething({ userId, location, radiusMeters }: DownForSomethingProps) {
   const router = useRouter();
   const broadcast = useMutation(api.statuses.broadcast);
   const buildNotion = useAction(api.ai.buildNotion);
@@ -36,8 +35,8 @@ export function DownForSomething({ userId, location }: DownForSomethingProps) {
     setPhase("assembling");
     setError(null);
     try {
-      await broadcast({ userId, mood, freeText, lat: location.lat, lng: location.lng, radiusMeters: DEFAULT_RADIUS_METERS });
-      const id = await buildNotion({ userId, mood, freeText, lat: location.lat, lng: location.lng, radiusMeters: DEFAULT_RADIUS_METERS });
+      await broadcast({ userId, mood, freeText, lat: location.lat, lng: location.lng, radiusMeters });
+      const id = await buildNotion({ userId, mood, freeText, lat: location.lat, lng: location.lng, radiusMeters });
       setNotionId(id);
       setPhase("idle");
     } catch (e) {

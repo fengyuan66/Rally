@@ -6,8 +6,29 @@ export default defineSchema({
     name: v.string(),
     blurb: v.string(),
     avatarSeed: v.string(),
+    // Denormalized gate flag: true only while `idCheck.status === "verified"`.
+    // convex/notions.ts reads this to gate Public Notions (plan.md 3.5).
     idVerified: v.boolean(),
-  }),
+    // The ID check itself. Absent until the user starts one. Holds the
+    // provider's decision and its opaque reference only -- never the document
+    // fields the user typed in. See convex/idCheckProvider.ts.
+    idCheck: v.optional(
+      v.object({
+        status: v.union(v.literal("pending"), v.literal("verified"), v.literal("rejected")),
+        provider: v.string(),
+        reference: v.string(),
+        documentType: v.union(
+          v.literal("passport"),
+          v.literal("drivers_license"),
+          v.literal("national_id"),
+        ),
+        submittedAt: v.number(),
+        decidedAt: v.optional(v.number()),
+        rejectionReason: v.optional(v.string()),
+      }),
+    ),
+    demoKey: v.optional(v.string()),
+  }).index("by_demo_key", ["demoKey"]),
 
   // The "real-time market for human availability" from Daydream.md —
   // one active row per user who currently wants to do something.
@@ -20,6 +41,7 @@ export default defineSchema({
     radiusMeters: v.number(),
     lastSeenAt: v.number(),
     active: v.boolean(),
+    isDemo: v.optional(v.boolean()),
   })
     .index("by_active", ["active"])
     .index("by_user", ["userId"]),
@@ -38,7 +60,44 @@ export default defineSchema({
     state: v.union(v.literal("open"), v.literal("active"), v.literal("closed")),
     createdBy: v.id("users"),
     createdAt: v.number(),
-  }).index("by_state", ["state"]),
+    demoKey: v.optional(v.string()),
+  })
+    .index("by_state", ["state"])
+    .index("by_demo_key", ["demoKey"]),
+
+  // Real-world POIs pulled from OpenStreetMap (see lib/places.ts for the
+  // provider rationale). This is a cache of somebody else's data, not a
+  // source of truth: rows are upserted by sourceId and re-fetched after
+  // PLACE_CACHE_TTL_MS.
+  places: defineTable({
+    source: v.literal("osm"),
+    // "node/12345" — OSM ids are only unique per element type.
+    sourceId: v.string(),
+    name: v.string(),
+    category: v.string(),
+    lat: v.number(),
+    lng: v.number(),
+    address: v.optional(v.string()),
+    website: v.optional(v.string()),
+    openingHours: v.optional(v.string()),
+    refreshedAt: v.number(),
+  })
+    .index("by_source_and_source_id", ["source", "sourceId"])
+    // Latitude range scan + in-memory longitude/haversine filter, matching
+    // the bounding-box approach `statuses.nearby` uses.
+    .index("by_lat", ["lat"])
+    .index("by_category", ["category"]),
+
+  // One row per region we have already asked the provider about, so a busy
+  // map doesn't hammer the free Overpass endpoint.
+  placeFetches: defineTable({
+    cellKey: v.string(),
+    lat: v.number(),
+    lng: v.number(),
+    radiusMeters: v.number(),
+    placeCount: v.number(),
+    fetchedAt: v.number(),
+  }).index("by_cell_key", ["cellKey"]),
 
   members: defineTable({
     notionId: v.id("notions"),
@@ -47,12 +106,108 @@ export default defineSchema({
     joinedAt: v.number(),
   })
     .index("by_notion", ["notionId"])
-    .index("by_user", ["userId"]),
+    .index("by_user", ["userId"])
+    .index("by_notion_and_user", ["notionId", "userId"]),
 
   messages: defineTable({
     notionId: v.id("notions"),
     userId: v.id("users"),
     body: v.string(),
     createdAt: v.number(),
+  }).index("by_notion", ["notionId"]),
+
+  // Below: tables for M4 group tools and the M2 AI trip planner. Pre-added
+  // so parallel worktree agents (see plan.md) don't all edit this file —
+  // each owns one table and its own convex/*.ts module.
+
+  votes: defineTable({
+    notionId: v.id("notions"),
+    question: v.string(),
+    options: v.array(v.string()),
+    createdBy: v.id("users"),
+    createdAt: v.number(),
+  }).index("by_notion", ["notionId"]),
+
+  voteBallots: defineTable({
+    voteId: v.id("votes"),
+    userId: v.id("users"),
+    optionIndex: v.number(),
+  })
+    .index("by_vote", ["voteId"])
+    .index("by_vote_and_user", ["voteId", "userId"]),
+
+  scheduleSlots: defineTable({
+    notionId: v.id("notions"),
+    label: v.string(),
+    startTime: v.number(),
+    proposedBy: v.id("users"),
+    createdAt: v.number(),
+  }).index("by_notion", ["notionId"]),
+
+  schedulePicks: defineTable({
+    slotId: v.id("scheduleSlots"),
+    userId: v.id("users"),
+  })
+    .index("by_slot", ["slotId"])
+    .index("by_slot_and_user", ["slotId", "userId"]),
+
+  // LettuceMeet-style availability polls. `scheduleSlots` above stays the
+  // lightweight "propose one concrete time" layer; a poll is the layer under
+  // it, where everyone paints the times they *could* do on a day x time grid
+  // and the group reads the overlap off a heatmap.
+  availabilityPolls: defineTable({
+    notionId: v.id("notions"),
+    title: v.string(),
+    // "YYYY-MM-DD" local dates, ascending. Bounded by MAX_POLL_DATES.
+    dates: v.array(v.string()),
+    // Minutes from local midnight bounding each day column, and the height of
+    // one cell. slotCount per day = (endMinute - startMinute) / slotMinutes.
+    startMinute: v.number(),
+    endMinute: v.number(),
+    slotMinutes: v.number(),
+    timeZone: v.string(),
+    createdBy: v.id("users"),
+    createdAt: v.number(),
+    // Set when the group locks a winner; mirrors into a `scheduleSlots` row.
+    finalizedDate: v.optional(v.string()),
+    finalizedSlotIndex: v.optional(v.number()),
+    finalizedSlotId: v.optional(v.id("scheduleSlots")),
+  }).index("by_notion", ["notionId"]),
+
+  // One row per (poll, user, date) holding that day's painted slot indexes.
+  // Per-day rather than per-cell keeps writes small and rows bounded: a day
+  // can hold at most 96 indexes (15-min cells over 24h).
+  availabilityEntries: defineTable({
+    pollId: v.id("availabilityPolls"),
+    userId: v.id("users"),
+    date: v.string(),
+    slots: v.array(v.number()),
+    updatedAt: v.number(),
+  })
+    .index("by_poll", ["pollId"])
+    .index("by_poll_and_user", ["pollId", "userId"])
+    .index("by_poll_and_user_and_date", ["pollId", "userId", "date"]),
+
+  expenses: defineTable({
+    notionId: v.id("notions"),
+    paidBy: v.id("users"),
+    description: v.string(),
+    amountCents: v.number(),
+    createdAt: v.number(),
+  }).index("by_notion", ["notionId"]),
+
+  equipmentItems: defineTable({
+    notionId: v.id("notions"),
+    label: v.string(),
+    addedBy: v.id("users"),
+    checkedBy: v.optional(v.id("users")),
+  }).index("by_notion", ["notionId"]),
+
+  tripItems: defineTable({
+    notionId: v.id("notions"),
+    order: v.number(),
+    label: v.string(),
+    timeLabel: v.string(),
+    addedBy: v.id("users"),
   }).index("by_notion", ["notionId"]),
 });

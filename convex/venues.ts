@@ -1,15 +1,16 @@
-// Seed venues around Northwestern / downtown Evanston, for the AI Notion
-// builder to place activities at and for convex/seed.ts to anchor fake
-// nearby users near. Coordinates are approximate, for demo purposes only.
+// Fallback venue fixtures for downtown Victoria, BC. Real place data now
+// comes from OpenStreetMap via convex/places.ts; this list is what
+// convex/seed.ts anchors its demo rows to, and what convex/ai.ts falls back
+// to when the places cache is empty (offline, or a brand-new deployment).
 export const VENUES = [
-  { name: "Cheesie's Pub & Grub", lat: 42.0498, lng: -87.6773 },
-  { name: "Norris University Center", lat: 42.0537, lng: -87.6738 },
-  { name: "Fran's Cafe", lat: 42.0492, lng: -87.6799 },
-  { name: "Space (Evanston)", lat: 42.0475, lng: -87.6816 },
-  { name: "Patty Squad", lat: 42.0486, lng: -87.6784 },
-  { name: "Lisa's Cafe & Pizzeria", lat: 42.0483, lng: -87.6825 },
-  { name: "Bat 17", lat: 42.0489, lng: -87.6781 },
-  { name: "Trader Joe's Evanston", lat: 42.0459, lng: -87.6839 },
-  { name: "Lakefill (Northwestern)", lat: 42.0565, lng: -87.6753 },
-  { name: "Foster St Beach", lat: 42.0611, lng: -87.6712 },
+  { name: "Inner Harbour", lat: 48.4247, lng: -123.3656 },
+  { name: "Market Square", lat: 48.4296, lng: -123.3677 },
+  { name: "Beacon Hill Park", lat: 48.414, lng: -123.3604 },
+  { name: "Cook Street Village", lat: 48.4208, lng: -123.3534 },
+  { name: "Fernwood Square", lat: 48.4283, lng: -123.3339 },
+  { name: "Dallas Road Waterfront", lat: 48.4169, lng: -123.3713 },
+  { name: "Chinatown Gate", lat: 48.4293, lng: -123.367 },
+  { name: "Johnson Street Bridge", lat: 48.4295, lng: -123.3762 },
+  { name: "Songhees Walkway", lat: 48.4253, lng: -123.3814 },
+  { name: "Fisherman's Wharf", lat: 48.4245, lng: -123.3838 },
 ];

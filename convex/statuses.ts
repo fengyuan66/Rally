@@ -69,7 +69,7 @@ export const nearby = query({
 
     const withinRange = active.filter(
       (s) =>
-        s.lastSeenAt >= cutoff &&
+        (s.isDemo || s.lastSeenAt >= cutoff) &&
         s.userId !== args.excludeUserId &&
         haversineMeters(args.lat, args.lng, s.lat, s.lng) <= args.radiusMeters,
     );
