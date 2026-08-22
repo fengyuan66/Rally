@@ -4,39 +4,94 @@ import { useState } from "react";
 import { useMutation } from "convex/react";
 import { useRouter } from "next/navigation";
 import { api } from "@/convex/_generated/api";
+import { Id } from "@/convex/_generated/dataModel";
 import { MOODS, MoodId } from "@/lib/moods";
 import { useCurrentUser } from "@/lib/currentUser";
+import { PickedPlace, PlacePicker } from "@/components/PlacePicker";
+import { InviteShare } from "@/components/InviteShare";
+import {
+  DEFAULT_MEMBER_CAP,
+  MEMBER_CAP_MAX,
+  MEMBER_CAP_MIN,
+  MIN_JOIN_PASSWORD_LENGTH,
+  clampMemberCap,
+  isValidJoinPassword,
+  leaveInMinutesFor,
+  walkMinutesFor,
+} from "@/lib/notionJoin";
+import { haversineMeters } from "@/convex/geo";
 
 interface CreateNotionProps {
   location: { lat: number; lng: number } | null;
 }
 
-/** Manual RALLY flow: create a user-made Notion, then enter its room. */
+/** `datetime-local` wants local wall-clock, not an ISO instant. */
+function localInputValue(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
+    date.getHours(),
+  )}:${pad(date.getMinutes())}`;
+}
+
+function defaultStartTime(): string {
+  const soon = new Date(Date.now() + 60 * 60 * 1000);
+  soon.setMinutes(Math.ceil(soon.getMinutes() / 15) * 15, 0, 0);
+  return localInputValue(soon);
+}
+
+/**
+ * The RALLY flow from plan.md section 1: a user builds a Notion by hand, sets
+ * the type, the cap, the place, and the time, and then invites people to it.
+ * The invite step is shown here rather than in the room, because the whole
+ * point of the flow is to leave with a link in hand.
+ */
 export function CreateNotion({ location }: CreateNotionProps) {
   const router = useRouter();
   // The creator is the signed-in user: `notions.create` takes it from ctx.auth,
   // and this read is only to disable the Public option before the round trip.
   const { user } = useCurrentUser();
   const createNotion = useMutation(api.notions.create);
+
   const [title, setTitle] = useState("");
   const [blurb, setBlurb] = useState("");
-  const [placeName, setPlaceName] = useState("");
   const [mood, setMood] = useState<MoodId>("surprise");
+  const [place, setPlace] = useState<PickedPlace | null>(null);
   const [type, setType] = useState<"private" | "public">("private");
-  const [leaveInMinutes, setLeaveInMinutes] = useState(30);
-  const [walkMinutes, setWalkMinutes] = useState(5);
+  const [capped, setCapped] = useState(true);
+  const [memberCap, setMemberCap] = useState(DEFAULT_MEMBER_CAP);
+  const [startsAtLocal, setStartsAtLocal] = useState(defaultStartTime);
+  const [joinPassword, setJoinPassword] = useState("");
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [createdId, setCreatedId] = useState<Id<"notions"> | null>(null);
 
   const canCreatePublic = user?.idVerified === true;
 
+  // The place decides where the Notion actually is; the map pin is the
+  // fallback when the user skips the lookup.
+  const meetingLat = place?.lat ?? location?.lat ?? null;
+  const meetingLng = place?.lng ?? location?.lng ?? null;
+  const walkMinutes =
+    location && place
+      ? walkMinutesFor(haversineMeters(location.lat, location.lng, place.lat, place.lng))
+      : 5;
+
   async function handleCreate() {
-    if (!location) {
-      setError("Set your location on the map before creating a Notion.");
+    if (meetingLat === null || meetingLng === null) {
+      setError("Pick a place, or wait for your location on the map.");
       return;
     }
     if (!title.trim()) {
       setError("Give your Notion a title.");
+      return;
+    }
+    const startsAt = startsAtLocal ? new Date(startsAtLocal).getTime() : NaN;
+    if (startsAtLocal && Number.isNaN(startsAt)) {
+      setError("That start time isn’t a real time.");
+      return;
+    }
+    if (joinPassword && !isValidJoinPassword(joinPassword)) {
+      setError(`A join password needs at least ${MIN_JOIN_PASSWORD_LENGTH} characters.`);
       return;
     }
 
@@ -47,60 +102,199 @@ export function CreateNotion({ location }: CreateNotionProps) {
         title: title.trim(),
         blurb: blurb.trim(),
         mood,
-        placeName: placeName.trim() || "Meet at the map location",
-        lat: location.lat,
-        lng: location.lng,
-        leaveInMinutes: Math.max(0, Math.round(leaveInMinutes) || 0),
-        walkMinutes: Math.max(0, Math.round(walkMinutes) || 0),
+        placeName: place?.name || "Meet at the map location",
+        lat: meetingLat,
+        lng: meetingLng,
+        leaveInMinutes: startsAtLocal ? leaveInMinutesFor(startsAt, walkMinutes) : 30,
+        walkMinutes,
         type,
         origin: "user",
         invitedUserIds: [],
+        startsAt: startsAtLocal ? startsAt : undefined,
+        memberCap: capped ? clampMemberCap(memberCap) : undefined,
+        placeId: place?.placeId ?? undefined,
+        placeAddress: place?.address,
+        joinPassword: joinPassword || undefined,
       });
-      router.push(`/notion/${notionId}`);
+      setCreatedId(notionId);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Couldn’t create the Notion.");
+    } finally {
       setCreating(false);
     }
   }
 
+  // Step two: the Notion exists, and the flow is now about getting people in.
+  if (createdId) {
+    return (
+      <div className="w-80 rounded-2xl border border-neutral-200 bg-white p-4 shadow-xl">
+        <p className="font-semibold">“{title.trim()}” is live</p>
+        <p className="mt-1 text-sm text-neutral-500">
+          Share it now, or open the room and use the group tools.
+        </p>
+        <div className="mt-3">
+          <InviteShare notionId={createdId} />
+        </div>
+        <button
+          onClick={() => router.push(`/notion/${createdId}`)}
+          className="mt-3 w-full rounded-xl bg-violet-600 py-2 font-semibold text-white"
+        >
+          Open the room
+        </button>
+      </div>
+    );
+  }
+
   return (
-    <div className="w-80 rounded-2xl border border-neutral-200 bg-white p-4 shadow-xl">
+    <div className="max-h-[70vh] w-80 overflow-y-auto rounded-2xl border border-neutral-200 bg-white p-4 shadow-xl">
       <div className="flex items-baseline justify-between gap-3">
         <p className="font-semibold">Create a Notion</p>
         <span className="text-xs font-medium text-violet-700">RALLY flow</span>
       </div>
-      <p className="mt-1 text-sm text-neutral-500">Set the activity, place, and visibility. You can organize the details in the room.</p>
+      <p className="mt-1 text-sm text-neutral-500">
+        Set the activity, place, and visibility. You can organize the details in the room.
+      </p>
 
       <div className="mt-3 space-y-3">
-        <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="What are you planning?" className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm" />
-        <textarea value={blurb} onChange={(event) => setBlurb(event.target.value)} placeholder="Add details for people who join" rows={3} className="w-full resize-none rounded-lg border border-neutral-300 px-3 py-2 text-sm" />
-        <input value={placeName} onChange={(event) => setPlaceName(event.target.value)} placeholder="Meeting place (optional)" className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm" />
+        <input
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+          placeholder="What are you planning?"
+          className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+        />
+        <textarea
+          value={blurb}
+          onChange={(event) => setBlurb(event.target.value)}
+          placeholder="Add details for people who join"
+          rows={3}
+          className="w-full resize-none rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+        />
+
+        <PlacePicker location={location} value={place} onChange={setPlace} />
 
         <div>
           <p className="text-sm font-medium">What&apos;s the vibe?</p>
           <div className="mt-1 flex flex-wrap gap-1.5">
-            {MOODS.map((item) => <button key={item.id} onClick={() => setMood(item.id)} className={`rounded-full border px-2 py-1 text-xs ${mood === item.id ? "border-blue-600 bg-blue-50" : "border-neutral-300"}`}>{item.emoji} {item.label}</button>)}
+            {MOODS.map((item) => (
+              <button
+                key={item.id}
+                onClick={() => setMood(item.id)}
+                className={`rounded-full border px-2 py-1 text-xs ${
+                  mood === item.id ? "border-blue-600 bg-blue-50" : "border-neutral-300"
+                }`}
+              >
+                {item.emoji} {item.label}
+              </button>
+            ))}
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
-          <label className="text-sm font-medium">Leave in<input type="number" min="0" value={leaveInMinutes} onChange={(event) => setLeaveInMinutes(Number(event.target.value))} className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm" /></label>
-          <label className="text-sm font-medium">Walk time<input type="number" min="0" value={walkMinutes} onChange={(event) => setWalkMinutes(Number(event.target.value))} className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm" /></label>
+        <div>
+          <label htmlFor="starts-at" className="text-sm font-medium">
+            When?
+          </label>
+          <input
+            id="starts-at"
+            type="datetime-local"
+            value={startsAtLocal}
+            onChange={(event) => setStartsAtLocal(event.target.value)}
+            className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+          />
+          <p className="mt-1 text-xs text-neutral-500">
+            {place
+              ? `About a ${walkMinutes}-minute walk from you.`
+              : "Add a place above and Rally works out the walk."}
+          </p>
         </div>
-        <p className="-mt-2 text-xs text-neutral-500">Minutes</p>
 
         <div>
           <p className="text-sm font-medium">Visibility</p>
           <div className="mt-1 flex gap-2">
-            <button onClick={() => setType("private")} className={`flex-1 rounded-lg border px-2 py-2 text-sm font-medium ${type === "private" ? "border-blue-600 bg-blue-50" : "border-neutral-300"}`}>Private</button>
-            <button onClick={() => canCreatePublic && setType("public")} disabled={!canCreatePublic} className={`flex-1 rounded-lg border px-2 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 ${type === "public" ? "border-blue-600 bg-blue-50" : "border-neutral-300"}`}>Public</button>
+            <button
+              onClick={() => setType("private")}
+              className={`flex-1 rounded-lg border px-2 py-2 text-sm font-medium ${
+                type === "private" ? "border-blue-600 bg-blue-50" : "border-neutral-300"
+              }`}
+            >
+              Private
+            </button>
+            <button
+              onClick={() => canCreatePublic && setType("public")}
+              disabled={!canCreatePublic}
+              className={`flex-1 rounded-lg border px-2 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 ${
+                type === "public" ? "border-blue-600 bg-blue-50" : "border-neutral-300"
+              }`}
+            >
+              Public
+            </button>
           </div>
-          {!canCreatePublic && <p className="mt-1 text-xs text-neutral-500">Public Notions require ID verification.</p>}
+          <p className="mt-1 text-xs text-neutral-500">
+            {!canCreatePublic
+              ? "Public Notions require ID verification."
+              : type === "public"
+                ? "Anyone nearby can find this on the map and join."
+                : "Invite-only: people join with your link, or with the name and password."}
+          </p>
+        </div>
+
+        <div>
+          <label className="flex items-center gap-2 text-sm font-medium">
+            <input
+              type="checkbox"
+              checked={capped}
+              onChange={(event) => setCapped(event.target.checked)}
+              className="accent-blue-600"
+            />
+            Cap the group
+          </label>
+          {capped && (
+            <div className="mt-1 flex items-center gap-2">
+              <input
+                type="range"
+                min={MEMBER_CAP_MIN}
+                max={MEMBER_CAP_MAX}
+                value={memberCap}
+                onChange={(event) => setMemberCap(Number(event.target.value))}
+                className="min-w-0 flex-1 accent-blue-600"
+                aria-label="Member cap"
+              />
+              <span className="w-16 shrink-0 text-right text-sm font-semibold text-blue-700">
+                {memberCap} max
+              </span>
+            </div>
+          )}
+        </div>
+
+        <div>
+          <label htmlFor="join-password" className="text-sm font-medium">
+            Join password <span className="font-normal text-neutral-500">(optional)</span>
+          </label>
+          <input
+            id="join-password"
+            type="text"
+            value={joinPassword}
+            onChange={(event) => setJoinPassword(event.target.value)}
+            placeholder="Say it out loud, not a secret account password"
+            autoComplete="off"
+            className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+          />
+          <p className="mt-1 text-xs text-neutral-500">
+            With one set, people can join by typing this Notion&apos;s name and password — no
+            friend request needed.
+          </p>
         </div>
 
         {error && <p className="text-sm text-red-600">{error}</p>}
-        <button onClick={handleCreate} disabled={creating || !location} className="w-full rounded-xl bg-violet-600 py-2 font-semibold text-white disabled:opacity-50">
-          {creating ? "Creating…" : location ? "Create Notion" : "Waiting for your location…"}
+        <button
+          onClick={handleCreate}
+          disabled={creating || (meetingLat === null && !place)}
+          className="w-full rounded-xl bg-violet-600 py-2 font-semibold text-white disabled:opacity-50"
+        >
+          {creating
+            ? "Creating…"
+            : meetingLat !== null
+              ? "Create Notion"
+              : "Waiting for your location…"}
         </button>
       </div>
     </div>

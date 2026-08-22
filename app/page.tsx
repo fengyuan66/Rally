@@ -11,6 +11,7 @@ import { DiscoverPanel } from "@/components/DiscoverPanel";
 import { ProfileEditor } from "@/components/ProfileEditor";
 import { NotionCard } from "@/components/NotionCard";
 import { CreateNotion } from "@/components/CreateNotion";
+import { JoinByName } from "@/components/JoinByName";
 import { Id } from "@/convex/_generated/dataModel";
 import type { NotionPin, PlacePin, StatusPin } from "@/components/RallyMap";
 import {
@@ -266,7 +267,14 @@ export default function Home() {
             <DownForSomething location={location} radiusMeters={searchRadiusMeters} />
           )}
           {userId && mode === "discover" && (
-            <DiscoverPanel location={location} radiusMeters={searchRadiusMeters} />
+            <div className="flex w-80 flex-col gap-2">
+              <DiscoverPanel location={location} radiusMeters={searchRadiusMeters} />
+              {/* A private Notion never shows on the map, so the name-and-password
+                  door (plan.md 3.3) sits next to the browsing one. */}
+              <div className="rounded-2xl border border-neutral-200 bg-white p-2 shadow-xl">
+                <JoinByName />
+              </div>
+            </div>
           )}
           {userId && mode === "create" && <CreateNotion location={location} />}
           {location && (
