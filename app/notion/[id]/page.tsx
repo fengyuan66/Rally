@@ -13,6 +13,7 @@ import { SchedulingPanel } from "@/components/SchedulingPanel";
 import { BillSplitPanel } from "@/components/BillSplitPanel";
 import { EquipmentList } from "@/components/EquipmentList";
 import { TripPlanner } from "@/components/TripPlanner";
+import { ReviewPanel } from "@/components/ReviewPanel";
 import type { NotionPin, StatusPin } from "@/components/RallyMap";
 
 const RallyMap = dynamic(() => import("@/components/RallyMap"), { ssr: false });
@@ -24,6 +25,9 @@ const TABS = [
   { id: "split", label: "💸 Split" },
   { id: "gear", label: "🎒 Gear" },
   { id: "trip", label: "🗺️ Trip" },
+  // Reviews only exist after the activity, so this tab is filtered out of the
+  // bar until the Notion closes (plan.md section 3.5).
+  { id: "review", label: "⭐ Review", closedOnly: true },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
@@ -36,7 +40,7 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(390);
   const [draft, setDraft] = useState("");
-  const [tab, setTab] = useState<TabId>("chat");
+  const [tab, setTab] = useState<TabId | null>(null);
 
   const data = useQuery(api.notions.get, { notionId });
   const messages = useQuery(api.messages.list, { notionId });
@@ -61,6 +65,14 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
   const currentUserId = userId;
   const { notion, members } = data;
   const isOwner = notion.createdBy === currentUserId;
+  const isClosed = notion.state === "closed";
+  const visibleTabs = TABS.filter((item) => !("closedOnly" in item) || isClosed);
+  // A closed room opens on the review step; anything else opens on chat. An
+  // explicit pick wins, unless that tab has since disappeared.
+  const fallbackTab: TabId = isClosed ? "review" : "chat";
+  const activeTab: TabId = visibleTabs.some((item) => item.id === tab)
+    ? (tab as TabId)
+    : fallbackTab;
   const mood = moodById(notion.mood);
   const statusPins: StatusPin[] = (nearby ?? [])
     .filter((entry) => entry.user)
@@ -147,32 +159,33 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
           </div>
 
           <div className="mt-3 flex gap-1 overflow-x-auto">
-            {TABS.map((item) => (
-              <button key={item.id} onClick={() => setTab(item.id)} className={`whitespace-nowrap rounded-full px-3 py-1 text-sm font-semibold ${tab === item.id ? "bg-blue-600 text-white" : "bg-neutral-100 text-neutral-600"}`}>
+            {visibleTabs.map((item) => (
+              <button key={item.id} onClick={() => setTab(item.id)} className={`whitespace-nowrap rounded-full px-3 py-1 text-sm font-semibold ${activeTab === item.id ? "bg-blue-600 text-white" : "bg-neutral-100 text-neutral-600"}`}>
                 {item.label}
               </button>
             ))}
           </div>
 
-          {tab === "chat" ? (
+          {activeTab === "chat" ? (
             <>
               <div className="mt-3 min-h-44 flex-1 space-y-2 rounded-xl bg-neutral-50 p-3">
                 {messages.length === 0 && <p className="text-sm text-neutral-400">No messages yet.</p>}
                 {messages.map((message) => <div key={message._id} className="text-sm"><span className="font-semibold">{message.user?.name ?? "someone"}: </span>{message.body}</div>)}
               </div>
-              {notion.state !== "closed" && <div className="mt-3 flex gap-2"><input value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => event.key === "Enter" && handleSend()} placeholder="Say something…" className="min-w-0 flex-1 rounded-lg border border-neutral-300 px-3 py-2 text-sm" /><button onClick={handleSend} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white">Send</button></div>}
+              {!isClosed && <div className="mt-3 flex gap-2"><input value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => event.key === "Enter" && handleSend()} placeholder="Say something…" className="min-w-0 flex-1 rounded-lg border border-neutral-300 px-3 py-2 text-sm" /><button onClick={handleSend} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white">Send</button></div>}
             </>
           ) : (
             <div className="mt-3 flex-1 overflow-y-auto pb-2">
-              {tab === "vote" && <VotingPanel notionId={notionId} userId={currentUserId} />}
-              {tab === "schedule" && <SchedulingPanel notionId={notionId} userId={currentUserId} />}
-              {tab === "split" && <BillSplitPanel notionId={notionId} userId={currentUserId} />}
-              {tab === "gear" && <EquipmentList notionId={notionId} userId={currentUserId} />}
-              {tab === "trip" && <TripPlanner notionId={notionId} userId={currentUserId} />}
+              {activeTab === "vote" && <VotingPanel notionId={notionId} userId={currentUserId} />}
+              {activeTab === "schedule" && <SchedulingPanel notionId={notionId} userId={currentUserId} />}
+              {activeTab === "split" && <BillSplitPanel notionId={notionId} userId={currentUserId} />}
+              {activeTab === "gear" && <EquipmentList notionId={notionId} userId={currentUserId} />}
+              {activeTab === "trip" && <TripPlanner notionId={notionId} userId={currentUserId} />}
+              {activeTab === "review" && <ReviewPanel notionId={notionId} userId={currentUserId} />}
             </div>
           )}
 
-          {isOwner && notion.state !== "closed" && <button onClick={handleClose} className="mt-3 w-full rounded-lg border border-red-300 py-2 text-sm font-semibold text-red-600">Close this Notion</button>}
+          {isOwner && !isClosed && <button onClick={handleClose} className="mt-3 w-full rounded-lg border border-red-300 py-2 text-sm font-semibold text-red-600">Close this Notion</button>}
         </aside>
       )}
     </main>

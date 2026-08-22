@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
+import { ReviewStanding } from "@/components/ReviewStanding";
 
 interface ProfileEditorProps {
   userId: Id<"users">;
@@ -78,6 +79,12 @@ export function ProfileEditor({ userId }: ProfileEditorProps) {
           >
             Edit
           </button>
+        </div>
+        <div className="mt-3 border-t border-neutral-200 pt-3">
+          <p className="text-xs font-semibold uppercase tracking-wide text-neutral-400">Standing</p>
+          <div className="mt-1">
+            <ReviewStanding userId={userId} viewerId={userId} />
+          </div>
         </div>
       </div>
     );
