@@ -5,11 +5,12 @@ import { useEffect, useRef, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
 import { api } from "@/convex/_generated/api";
-import { useDevUser } from "@/lib/devUser";
+import { useCurrentUser } from "@/lib/currentUser";
 import { DownForSomething } from "@/components/DownForSomething";
 import { DiscoverPanel } from "@/components/DiscoverPanel";
 import { ProfileEditor } from "@/components/ProfileEditor";
 import { NotionCard } from "@/components/NotionCard";
+import { CreateNotion } from "@/components/CreateNotion";
 import { Id } from "@/convex/_generated/dataModel";
 import type { NotionPin, PlacePin, StatusPin } from "@/components/RallyMap";
 import {
@@ -33,10 +34,10 @@ const RallyMap = dynamic(() => import("@/components/RallyMap"), { ssr: false });
 
 export default function Home() {
   const router = useRouter();
-  const { userId } = useDevUser();
+  const { userId } = useCurrentUser();
   const [location, setLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [searchRadiusMeters, setSearchRadiusMeters] = useState(DEFAULT_SEARCH_RADIUS_METERS);
-  const [mode, setMode] = useState<"down" | "discover">("down");
+  const [mode, setMode] = useState<"down" | "discover" | "create">("down");
   const [showProfile, setShowProfile] = useState(false);
   const [showPlaces, setShowPlaces] = useState(true);
   const [selectedNotionId, setSelectedNotionId] = useState<Id<"notions"> | null>(null);
@@ -45,7 +46,7 @@ export default function Home() {
 
   const nearby = useQuery(
     api.statuses.nearby,
-    location ? { lat: location.lat, lng: location.lng, radiusMeters: searchRadiusMeters, excludeUserId: userId ?? undefined } : "skip",
+    location ? { lat: location.lat, lng: location.lng, radiusMeters: searchRadiusMeters } : "skip",
   );
   const openNotions = useQuery(
     api.notions.open,
@@ -135,7 +136,7 @@ export default function Home() {
     if (!selectedNotionId || !userId) return;
     setJoiningSelectedNotion(true);
     try {
-      await joinNotion({ notionId: selectedNotionId, userId });
+      await joinNotion({ notionId: selectedNotionId });
       router.push(`/notion/${selectedNotionId}`);
     } finally {
       setJoiningSelectedNotion(false);
@@ -165,7 +166,7 @@ export default function Home() {
               </button>
               {showProfile && (
                 <div className="mt-2 w-72">
-                  <ProfileEditor userId={userId} />
+                  <ProfileEditor />
                 </div>
               )}
             </div>
@@ -251,14 +252,23 @@ export default function Home() {
               >
                 Discover
               </button>
+              <button
+                onClick={() => setMode("create")}
+                className={`flex-1 py-1.5 text-sm font-semibold ${
+                  mode === "create" ? "bg-violet-600 text-white" : "text-neutral-600"
+                }`}
+              >
+                Create
+              </button>
             </div>
           )}
           {userId && mode === "down" && (
-            <DownForSomething userId={userId} location={location} radiusMeters={searchRadiusMeters} />
+            <DownForSomething location={location} radiusMeters={searchRadiusMeters} />
           )}
           {userId && mode === "discover" && (
-            <DiscoverPanel userId={userId} location={location} radiusMeters={searchRadiusMeters} />
+            <DiscoverPanel location={location} radiusMeters={searchRadiusMeters} />
           )}
+          {userId && mode === "create" && <CreateNotion location={location} />}
           {location && (
             <p className="pointer-events-none rounded-full bg-white/90 px-3 py-1 text-xs text-neutral-500 shadow">
               📍 {location.lat.toFixed(4)}, {location.lng.toFixed(4)} · searching within {formatSearchRadius(searchRadiusMeters)}

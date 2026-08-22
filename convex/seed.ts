@@ -45,6 +45,10 @@ const DEMO_NOTIONS = [
 
 // Idempotent, Victoria-local demo data. Run with:
 // npx convex run seed:seedVictoria '{}' --push
+//
+// These `users` rows are profiles only: they have no authAccounts row, so
+// nobody can sign in as them. They exist to populate the map and to give the
+// AI Notion builder someone to invite.
 export const seedVictoria = internalMutation({
   args: {},
   returns: v.object({ users: v.number(), notions: v.number() }),

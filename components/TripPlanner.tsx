@@ -7,10 +7,9 @@ import { Id } from "@/convex/_generated/dataModel";
 
 interface TripPlannerProps {
   notionId: Id<"notions">;
-  userId: Id<"users">;
 }
 
-export function TripPlanner({ notionId, userId }: TripPlannerProps) {
+export function TripPlanner({ notionId }: TripPlannerProps) {
   const items = useQuery(api.tripPlanner.list, { notionId });
   const addItem = useMutation(api.tripPlanner.addItem);
   const removeItem = useMutation(api.tripPlanner.removeItem);
@@ -25,7 +24,7 @@ export function TripPlanner({ notionId, userId }: TripPlannerProps) {
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
     if (!label.trim() || !timeLabel.trim()) return;
-    await addItem({ notionId, label: label.trim(), timeLabel: timeLabel.trim(), addedBy: userId });
+    await addItem({ notionId, label: label.trim(), timeLabel: timeLabel.trim() });
     setLabel("");
     setTimeLabel("");
   }
@@ -34,7 +33,7 @@ export function TripPlanner({ notionId, userId }: TripPlannerProps) {
     setError(null);
     setGenerating(true);
     try {
-      await generateItinerary({ notionId, userId });
+      await generateItinerary({ notionId });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to generate itinerary");
     } finally {
@@ -48,7 +47,7 @@ export function TripPlanner({ notionId, userId }: TripPlannerProps) {
     if (target < 0 || target >= items.length) return;
     const ids = items.map((item) => item._id);
     [ids[index], ids[target]] = [ids[target], ids[index]];
-    await reorder({ ids });
+    await reorder({ notionId, ids });
   }
 
   return (

@@ -2,6 +2,7 @@ import { action, internalMutation, mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { api, internal } from "./_generated/api";
 import { Id } from "./_generated/dataModel";
+import { requireMember, requireUserId } from "./identity";
 
 // AI trip planner from plan.md §2: a group schedule for a Notion, built by
 // GMI Cloud and then editable by hand (add/remove/reorder) by any member.
@@ -11,6 +12,7 @@ const GMI_URL = "https://api.gmi-serving.com/v1/chat/completions";
 export const list = query({
   args: { notionId: v.id("notions") },
   handler: async (ctx, { notionId }) => {
+    await requireMember(ctx, notionId);
     const items = await ctx.db
       .query("tripItems")
       .withIndex("by_notion", (q) => q.eq("notionId", notionId))
@@ -24,9 +26,9 @@ export const addItem = mutation({
     notionId: v.id("notions"),
     label: v.string(),
     timeLabel: v.string(),
-    addedBy: v.id("users"),
   },
-  handler: async (ctx, { notionId, label, timeLabel, addedBy }) => {
+  handler: async (ctx, { notionId, label, timeLabel }) => {
+    const addedBy = await requireMember(ctx, notionId);
     const existing = await ctx.db
       .query("tripItems")
       .withIndex("by_notion", (q) => q.eq("notionId", notionId))
@@ -45,6 +47,9 @@ export const addItem = mutation({
 export const removeItem = mutation({
   args: { itemId: v.id("tripItems") },
   handler: async (ctx, { itemId }) => {
+    const item = await ctx.db.get(itemId);
+    if (!item) return;
+    await requireMember(ctx, item.notionId);
     await ctx.db.delete(itemId);
   },
 });
@@ -52,9 +57,15 @@ export const removeItem = mutation({
 // `ids` is the full, reordered list of item ids for one Notion's itinerary.
 // Rewrites `order` to match the array's position.
 export const reorder = mutation({
-  args: { ids: v.array(v.id("tripItems")) },
-  handler: async (ctx, { ids }) => {
-    await Promise.all(ids.map((id, index) => ctx.db.patch(id, { order: index })));
+  args: { notionId: v.id("notions"), ids: v.array(v.id("tripItems")) },
+  handler: async (ctx, { notionId, ids }) => {
+    await requireMember(ctx, notionId);
+    for (const [index, id] of ids.entries()) {
+      const item = await ctx.db.get(id);
+      // Reordering one Notion's list must not be able to touch another's.
+      if (!item || item.notionId !== notionId) continue;
+      await ctx.db.patch(id, { order: index });
+    }
   },
 });
 
@@ -76,15 +87,13 @@ export const insertInternal = internalMutation({
 });
 
 export const generateItinerary = action({
-  args: {
-    notionId: v.id("notions"),
-    userId: v.id("users"),
-  },
+  args: { notionId: v.id("notions") },
   returns: v.array(v.id("tripItems")),
   // Same circular-inference issue as buildNotion in convex/ai.ts: this
   // handler reads `internal`, whose type includes this module's own
   // exports, so the explicit Promise<...> return annotation is required.
   handler: async (ctx, args): Promise<Id<"tripItems">[]> => {
+    const userId = await requireUserId(ctx);
     const apiKey = process.env.GMI_API_KEY;
     if (!apiKey) {
       throw new Error(
@@ -161,7 +170,7 @@ Include 3 to 6 steps, in chronological order.`;
         label: steps[i].label,
         timeLabel: steps[i].timeLabel,
         order: startOrder + i,
-        addedBy: args.userId,
+        addedBy: userId,
       });
       insertedIds.push(id);
     }

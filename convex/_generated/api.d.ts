@@ -9,11 +9,14 @@
  */
 
 import type * as ai from "../ai.js";
+import type * as auth from "../auth.js";
 import type * as availability from "../availability.js";
 import type * as checkins from "../checkins.js";
 import type * as equipment from "../equipment.js";
 import type * as expenses from "../expenses.js";
 import type * as geo from "../geo.js";
+import type * as http from "../http.js";
+import type * as identity from "../identity.js";
 import type * as messages from "../messages.js";
 import type * as notions from "../notions.js";
 import type * as places from "../places.js";
@@ -33,11 +36,14 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   ai: typeof ai;
+  auth: typeof auth;
   availability: typeof availability;
   checkins: typeof checkins;
   equipment: typeof equipment;
   expenses: typeof expenses;
   geo: typeof geo;
+  http: typeof http;
+  identity: typeof identity;
   messages: typeof messages;
   notions: typeof notions;
   places: typeof places;

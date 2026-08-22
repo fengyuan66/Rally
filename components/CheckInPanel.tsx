@@ -7,6 +7,7 @@ import { Id } from "@/convex/_generated/dataModel";
 
 interface CheckInPanelProps {
   notionId: Id<"notions">;
+  /** Only to label your own row "(you)" — the server takes the caller from ctx.auth. */
   userId: Id<"users">;
   /** Closed Notions are settled: no more check-ins, only the record. */
   closed: boolean;
@@ -63,7 +64,6 @@ export function CheckInPanel({ notionId, userId, closed }: CheckInPanelProps) {
       });
       const result = await checkIn({
         notionId,
-        userId,
         lat: position.coords.latitude,
         lng: position.coords.longitude,
       });
@@ -82,7 +82,7 @@ export function CheckInPanel({ notionId, userId, closed }: CheckInPanelProps) {
   async function handleDecline() {
     setBusy(true);
     try {
-      await declineLocation({ notionId, userId });
+      await declineLocation({ notionId });
       setMessage("Marked as here, without location proof.");
     } finally {
       setBusy(false);

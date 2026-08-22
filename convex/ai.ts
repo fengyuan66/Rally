@@ -4,6 +4,7 @@ import { api, internal } from "./_generated/api";
 import { Id } from "./_generated/dataModel";
 import { VENUES } from "./venues";
 import { MAX_OVERPASS_RADIUS_METERS } from "../lib/places";
+import { requireUserId } from "./identity";
 
 // deepseek-ai/DeepSeek-R1 (GMI's documented example id) 404s on this
 // account's serverless endpoint. gemini-3.5-flash-lite is fast, cheap, and
@@ -16,7 +17,6 @@ const GMI_URL = "https://api.gmi-serving.com/v1/chat/completions";
 // This is the AI Notion builder from plan.md §2.
 export const buildNotion = action({
   args: {
-    userId: v.id("users"),
     mood: v.string(),
     freeText: v.string(),
     lat: v.number(),
@@ -29,6 +29,7 @@ export const buildNotion = action({
   // reads `internal`, whose type is built from every module's exports —
   // including this one's.
   handler: async (ctx, args): Promise<Id<"notions">> => {
+    const userId = await requireUserId(ctx);
     const apiKey = process.env.GMI_API_KEY;
     if (!apiKey) {
       throw new Error(
@@ -36,14 +37,10 @@ export const buildNotion = action({
       );
     }
 
-    const me = await ctx.runQuery(api.users.get, { userId: args.userId });
-    if (!me) throw new Error("Unknown user");
-
     const candidates = await ctx.runQuery(api.statuses.nearby, {
       lat: args.lat,
       lng: args.lng,
       radiusMeters: args.radiusMeters,
-      excludeUserId: args.userId,
       limit: 12,
     });
 
@@ -190,7 +187,7 @@ Reply with ONLY a JSON object, no other text, matching exactly this shape:
       walkMinutes: plan.walkMinutes ?? 5,
       type: "private",
       origin: "ai",
-      createdBy: args.userId,
+      createdBy: userId,
       invitedUserIds,
     });
 

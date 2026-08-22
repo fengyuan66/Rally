@@ -2,6 +2,7 @@ import { mutation, query, MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { Id } from "./_generated/dataModel";
 import { haversineMeters } from "./geo";
+import { publicProfile, requireMember, requireUserId } from "./identity";
 
 // Radius of the check-in geofence ring around a Notion's place, in meters.
 // map.md draws this same number as a circle on the map. 150 m is roughly a
@@ -58,13 +59,17 @@ export async function markNoShows(ctx: MutationCtx, notionId: Id<"notions">) {
 export const listForNotion = query({
   args: { notionId: v.id("notions") },
   handler: async (ctx, { notionId }) => {
+    // Who showed up is the room's business, so this is member-only, and it
+    // returns public profiles rather than whole user docs (which now carry an
+    // email address).
+    await requireMember(ctx, notionId);
     const rows = await ctx.db
       .query("checkIns")
       .withIndex("by_notion", (q) => q.eq("notionId", notionId))
       .collect();
 
     return await Promise.all(
-      rows.map(async (row) => ({ ...row, user: await ctx.db.get(row.userId) })),
+      rows.map(async (row) => ({ ...row, user: publicProfile(await ctx.db.get(row.userId)) })),
     );
   },
 });
@@ -76,6 +81,7 @@ export const listForNotion = query({
 export const geofence = query({
   args: { notionId: v.id("notions") },
   handler: async (ctx, { notionId }) => {
+    await requireMember(ctx, notionId);
     const notion = await ctx.db.get(notionId);
     if (!notion) return null;
     return {
@@ -96,20 +102,16 @@ export const geofence = query({
 export const checkIn = mutation({
   args: {
     notionId: v.id("notions"),
-    userId: v.id("users"),
     lat: v.number(),
     lng: v.number(),
   },
-  handler: async (ctx, { notionId, userId, lat, lng }) => {
+  handler: async (ctx, { notionId, lat, lng }) => {
+    // You can only ever check yourself in: the caller comes from ctx.auth, and
+    // requireMember proves they are in this room.
+    const userId = await requireMember(ctx, notionId);
     const notion = await ctx.db.get(notionId);
     if (!notion) throw new Error("Notion not found");
     if (notion.state === "closed") throw new Error("This Notion is closed");
-
-    const member = await ctx.db
-      .query("members")
-      .withIndex("by_notion_and_user", (q) => q.eq("notionId", notionId).eq("userId", userId))
-      .unique();
-    if (!member) throw new Error("Join this Notion before checking in");
 
     const rowId = await ensureCheckIn(ctx, notionId, userId);
     const distance = haversineMeters(lat, lng, notion.lat, notion.lng);
@@ -137,8 +139,9 @@ export const checkIn = mutation({
  * no-show by silence.
  */
 export const declineLocation = mutation({
-  args: { notionId: v.id("notions"), userId: v.id("users") },
-  handler: async (ctx, { notionId, userId }) => {
+  args: { notionId: v.id("notions") },
+  handler: async (ctx, { notionId }) => {
+    const userId = await requireMember(ctx, notionId);
     const rowId = await ensureCheckIn(ctx, notionId, userId);
     const row = await ctx.db.get(rowId);
     // An arrival already stands on its own; don't downgrade it.
@@ -152,13 +155,15 @@ export const declineLocation = mutation({
 });
 
 /**
- * Lifetime no-show count for one user, for the profile surface described in
- * plan.md section 5. A record the group reads — nothing in the app blocks a
- * join because of it.
+ * The caller's own lifetime check-in record, for the profile surface described
+ * in plan.md section 5. A record the group reads — nothing in the app blocks a
+ * join because of it. Scoped to the caller: one user's attendance history is
+ * not something another user gets to enumerate.
  */
-export const historyForUser = query({
-  args: { userId: v.id("users") },
-  handler: async (ctx, { userId }) => {
+export const myHistory = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await requireUserId(ctx);
     const rows = await ctx.db
       .query("checkIns")
       .withIndex("by_user", (q) => q.eq("userId", userId))
