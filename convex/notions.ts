@@ -2,6 +2,7 @@ import { internalMutation, mutation, query, MutationCtx } from "./_generated/ser
 import { v } from "convex/values";
 import { Id } from "./_generated/dataModel";
 import { haversineMeters } from "./geo";
+import { ensureCheckIn, markNoShows } from "./checkins";
 
 const createArgs = {
   title: v.string(),
@@ -57,10 +58,12 @@ async function insertNotion(
     role: "owner",
     joinedAt: Date.now(),
   });
+  await ensureCheckIn(ctx, notionId, args.createdBy);
 
   for (const userId of args.invitedUserIds) {
     if (userId === args.createdBy) continue;
     await ctx.db.insert("members", { notionId, userId, role: "member", joinedAt: Date.now() });
+    await ensureCheckIn(ctx, notionId, userId);
   }
 
   return notionId;
@@ -119,9 +122,18 @@ export const join = mutation({
       .query("members")
       .withIndex("by_notion_and_user", (q) => q.eq("notionId", notionId).eq("userId", userId))
       .unique();
-    if (existing) return existing._id;
+    if (existing) {
+      // A rejoin still needs the check-in row (rows predating the check-in
+      // system, or a member added before it shipped).
+      await ensureCheckIn(ctx, notionId, userId);
+      return existing._id;
+    }
 
-    return await ctx.db.insert("members", { notionId, userId, role: "member", joinedAt: Date.now() });
+    const memberId = await ctx.db.insert("members", { notionId, userId, role: "member", joinedAt: Date.now() });
+    // The check-in starts here, at join time, and stays pending until the user
+    // opts into a single location read at the place (plan.md section 5).
+    await ensureCheckIn(ctx, notionId, userId);
+    return memberId;
   },
 });
 
@@ -132,5 +144,8 @@ export const close = mutation({
     if (!notion) throw new Error("Notion not found");
     if (notion.createdBy !== userId) throw new Error("Only the owner can close this Notion");
     await ctx.db.patch(notionId, { state: "closed" });
+    // Closing the Notion is what settles the no-show question, so a member who
+    // arrived late still counts as arrived.
+    await markNoShows(ctx, notionId);
   },
 });

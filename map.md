@@ -22,7 +22,7 @@ Web MVP first. Mobile (React Native) is a later phase.
 - Route/ETA polyline
 - "You are here" marker
 - Room-active narrowed view after JOIN
-- Check-in geofence ring (pending open question in plan.md §5)
+- Check-in geofence ring — 150 m circle around the Notion's place, drawn once the user is a member. Decided in plan.md §5; the user checks in with one button and one location read, so the ring is a target to walk into, not a live tracker.
 
 ## Later phase (mobile)
 react-native-maps + react-native-map-clustering + expo-location, once web MVP validates the core loop. See prior chat notes for full capability/limits breakdown of react-native-maps.

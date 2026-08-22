@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { Id } from "./_generated/dataModel";
 import { MOODS } from "../lib/moods";
 import { VENUES } from "./venues";
+import { ensureCheckIn } from "./checkins";
 
 const DEMO_USERS = [
   { key: "maya", name: "Maya", blurb: "third-year, always down for food" },
@@ -123,6 +124,9 @@ export const seedVictoria = internalMutation({
       if (!ownerMembership) {
         await ctx.db.insert("members", { notionId, userId: ownerId, role: "owner", joinedAt: now });
       }
+      // Idempotent, like the rest of this seeder: the demo owner gets the same
+      // pending check-in row a real join would create.
+      await ensureCheckIn(ctx, notionId, ownerId);
     }
 
     return { users: DEMO_USERS.length, notions: DEMO_NOTIONS.length };

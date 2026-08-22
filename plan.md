@@ -124,7 +124,7 @@ The board states these two questions as open, not as decided features:
 
 The board places three more notes below the two questions above. This document keeps the pairing exactly as drawn:
 
-- Below the no-show question, the board places: *"Checkin System? w/ location sync?"* — **this note still carries a question mark on the board.** It is a candidate idea, not a decided feature. The check-in policy (what triggers it, what happens next, how much location data the app needs) still needs a decision.
+- Below the no-show question, the board places: *"Checkin System? w/ location sync?"* — the board still carries a question mark on this note. This document answers it. The decision is in section 5, under "Check-in system": one opt-in check against a 150 m ring at the place, no background location polling, and no stored coordinates.
 - Below the danger question, the board states, without a question mark: a Public Notion is open to a user only after an ID check.
 - Near both questions, the board adds a third note, also without a question mark: a review system, tied to one specific Notion, for accountability after the activity.
 
@@ -148,7 +148,25 @@ The board does not set a build order. This order is this document's own suggesti
 
 ## 5. Open questions (need a decision, not yet answered by the board)
 
-- **Check-in system:** the board itself marks this with a question mark. What starts a check-in? What happens after a no-show? How much location data does the app need? Favor an opt-in check at join time over constant location tracking.
+- **Check-in system — DECIDED.** The board marked this with a question mark. The decision is below. It follows the steer in this section: an opt-in check, not constant location tracking.
+
+  **What starts a check-in.** A check-in record starts when a user joins a Notion. The record starts in the `pending` state. The app does not read the user's location at this time. The user makes the check-in when the user is at the place. The user selects one button, "I'm here." Only then does the app read the device location one time. This is the only location read for a check-in. The app does no background location polling.
+
+  **The geofence.** Each Notion has a check-in ring around its place. The radius is 150 m. The map draws this ring (see [map.md](map.md)). The app compares the one location read against the ring:
+  - Inside the ring: the record becomes `arrived`.
+  - Outside the ring: the record stays `pending`. The app tells the user the distance to the place. The user can try again.
+
+  A user who does not want to give a location can select "Can't share location." The record then becomes `unverified`. This is not a no-show. It shows in the room as a check-in that has no location proof.
+
+  **What happens after a no-show.** The app marks no-shows only when the owner closes the Notion. At that time, each record still in the `pending` state becomes `no_show`. A no-show is a record, not a punishment. The app does not ban a user and does not block a join. The count of past no-shows shows on the user profile, next to the review system in section 3.5. The group reads this count and decides for itself. A stronger rule needs real use data first. Do not add one before then.
+
+  **Exactly what location data the app stores.** The `checkIns` table stores, for each member of each Notion:
+  - the Notion id and the user id;
+  - the state (`pending`, `arrived`, `unverified`, or `no_show`);
+  - the time of the check-in;
+  - the distance in meters from the place, rounded to 10 m, and only when the user made a check-in.
+
+  **The app does not store the user's latitude and longitude for a check-in.** The browser gives the coordinates to the mutation, the mutation makes the distance from them, and the mutation writes only the distance. One number per Notion per user, and no track of where a user was at any other time.
 - **AI status input:** what counts as a user "status" for the AI Notion builder — a direct tap from the user, or a guess by the app? Where does the first pool of active users come from before the app has many users in one area?
 - **Contact sharing:** the exact steps for the opt-in in section 3.6, and whether a user can turn sharing off after the fact.
 - **Business Notion rules:** how a Business / Sponsored Notion looks different from a user Notion on screen, and what settings the lobby system in section 3.3 actually gives to the owner.
@@ -197,7 +215,7 @@ Put every element from the map elements list in [map.md](map.md) on screen: Noti
 
 ### M3 — Identity and trust
 
-Replace the development identity with real accounts. Add the about-me profile from section 2. Add the ID check, and gate Public Notions behind it. Add the review system tied to one Notion. Decide the check-in question from section 5 and build the decision.
+Replace the development identity with real accounts. Add the about-me profile from section 2. Add the ID check, and gate Public Notions behind it. Add the review system tied to one Notion. The check-in question from section 5 is decided and built: one opt-in check against the Notion's geofence ring, with no-shows marked when the Notion closes.
 
 *Done when:* a user without an ID check cannot create a Public Notion, and a user can leave a review after a Notion closes.
 

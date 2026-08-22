@@ -64,6 +64,9 @@ const PLACE_COLOR_EXPRESSION = [
 const PLACES_SOURCE_ID = "places";
 const PLACES_DOT_LAYER_ID = "place-dots";
 const PLACES_LABEL_LAYER_ID = "place-labels";
+const GEOFENCE_SOURCE_ID = "checkin-geofence";
+const GEOFENCE_FILL_LAYER_ID = "checkin-geofence-fill";
+const GEOFENCE_OUTLINE_LAYER_ID = "checkin-geofence-outline";
 const ROUTE_SOURCE_ID = "route-line";
 const ROUTE_LAYER_ID = "route-line-layer";
 
@@ -224,6 +227,13 @@ interface RallyMapProps {
   onRadiusChange?: (meters: number) => void;
   /** Notion to draw a straight route/ETA line to from "you are here". Omit/null to hide it. */
   selectedNotion?: NotionPin | null;
+  /**
+   * Check-in geofence ring (map.md map elements, decided in plan.md §5): the
+   * circle at a Notion's place that a member must be inside to check in.
+   * It is a target drawn around the *place*, not around the user — nothing
+   * here reads or watches the user's location. Omit/null to hide it.
+   */
+  checkInGeofence?: { lat: number; lng: number; radiusMeters: number } | null;
 }
 
 export default function RallyMap({
@@ -235,6 +245,7 @@ export default function RallyMap({
   radiusMeters,
   onRadiusChange,
   selectedNotion,
+  checkInGeofence,
 }: RallyMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -258,6 +269,8 @@ export default function RallyMap({
   radiusMetersRef.current = radiusMeters;
   const selectedNotionRef = useRef(selectedNotion);
   selectedNotionRef.current = selectedNotion;
+  const checkInGeofenceRef = useRef(checkInGeofence);
+  checkInGeofenceRef.current = checkInGeofence;
 
   // Renders the radius circle (and its drag handle) around `center` at `meters`.
   // Called on init, on you-marker moves, and whenever radiusMeters changes.
@@ -309,6 +322,25 @@ export default function RallyMap({
     } else {
       radiusHandleRef.current.setLngLat([handlePos.lng, handlePos.lat]);
     }
+  };
+
+  // Renders the check-in geofence ring around a Notion's place.
+  const renderGeofence = (
+    map: maplibregl.Map,
+    fence: { lat: number; lng: number; radiusMeters: number } | null | undefined,
+  ) => {
+    if (!map.isStyleLoaded()) return;
+    const source = map.getSource(GEOFENCE_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+    if (!source) return;
+
+    if (!fence || fence.radiusMeters <= 0) {
+      source.setData({ type: "FeatureCollection", features: [] });
+      return;
+    }
+    source.setData({
+      type: "FeatureCollection",
+      features: [circlePolygon(fence.lat, fence.lng, fence.radiusMeters)],
+    });
   };
 
   // Renders the straight route line + ETA label from `center` to `notion`.
@@ -554,6 +586,22 @@ export default function RallyMap({
         paint: { "line-color": "#f59e0b", "line-width": 2 },
       });
 
+      // Check-in geofence ring. Green and dashed so it reads as "arrive here",
+      // distinct from the solid amber radius selector centered on the user.
+      map.addSource(GEOFENCE_SOURCE_ID, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({
+        id: GEOFENCE_FILL_LAYER_ID,
+        type: "fill",
+        source: GEOFENCE_SOURCE_ID,
+        paint: { "fill-color": "#16a34a", "fill-opacity": 0.08 },
+      });
+      map.addLayer({
+        id: GEOFENCE_OUTLINE_LAYER_ID,
+        type: "line",
+        source: GEOFENCE_SOURCE_ID,
+        paint: { "line-color": "#16a34a", "line-width": 2, "line-dasharray": [2, 2] },
+      });
+
       // Route/ETA line.
       map.addSource(ROUTE_SOURCE_ID, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addLayer({
@@ -580,6 +628,7 @@ export default function RallyMap({
       placesSource.setData(placesGeoJson(placesRef.current ?? []));
       renderRadiusCircle(map, youLocationRef.current, radiusMetersRef.current);
       renderRoute(map, youLocationRef.current, selectedNotionRef.current);
+      renderGeofence(map, checkInGeofenceRef.current);
     });
 
     if (typeof navigator !== "undefined" && navigator.geolocation) {
@@ -671,6 +720,14 @@ export default function RallyMap({
     renderRoute(map, youLocationRef.current, selectedNotion ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedNotion]);
+
+  // Check-in geofence ring — redraw whenever the caller changes it.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapLoadedRef.current) return;
+    renderGeofence(map, checkInGeofence ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checkInGeofence?.lat, checkInGeofence?.lng, checkInGeofence?.radiusMeters]);
 
   return <div ref={containerRef} className="h-full w-full" />;
 }

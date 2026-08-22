@@ -13,12 +13,14 @@ import { SchedulingPanel } from "@/components/SchedulingPanel";
 import { BillSplitPanel } from "@/components/BillSplitPanel";
 import { EquipmentList } from "@/components/EquipmentList";
 import { TripPlanner } from "@/components/TripPlanner";
+import { CheckInPanel } from "@/components/CheckInPanel";
 import type { NotionPin, StatusPin } from "@/components/RallyMap";
 
 const RallyMap = dynamic(() => import("@/components/RallyMap"), { ssr: false });
 
 const TABS = [
   { id: "chat", label: "💬 Chat" },
+  { id: "checkin", label: "📍 Check in" },
   { id: "vote", label: "🗳️ Vote" },
   { id: "schedule", label: "📅 Schedule" },
   { id: "split", label: "💸 Split" },
@@ -50,6 +52,9 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
   );
   const send = useMutation(api.messages.send);
   const close = useMutation(api.notions.close);
+  // The check-in ring is drawn only for members — it's the target for their
+  // own check-in, not public decoration on someone else's Notion.
+  const geofence = useQuery(api.checkins.geofence, { notionId });
 
   if (data === undefined || messages === undefined || !userId) {
     return <main className="flex h-dvh items-center justify-center">Loading…</main>;
@@ -61,6 +66,7 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
   const currentUserId = userId;
   const { notion, members } = data;
   const isOwner = notion.createdBy === currentUserId;
+  const isMember = members.some((member) => member.userId === currentUserId);
   const mood = moodById(notion.mood);
   const statusPins: StatusPin[] = (nearby ?? [])
     .filter((entry) => entry.user)
@@ -102,6 +108,7 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
             if (clickedId !== notionId) router.push(`/notion/${clickedId}`);
           }}
           selectedNotion={{ id: notionId, lat: notion.lat, lng: notion.lng, title: notion.title, type: notion.type }}
+          checkInGeofence={isMember && notion.state !== "closed" ? geofence ?? null : null}
         />
         {!sidebarOpen && (
           <button
@@ -164,6 +171,7 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
             </>
           ) : (
             <div className="mt-3 flex-1 overflow-y-auto pb-2">
+              {tab === "checkin" && <CheckInPanel notionId={notionId} userId={currentUserId} closed={notion.state === "closed"} />}
               {tab === "vote" && <VotingPanel notionId={notionId} userId={currentUserId} />}
               {tab === "schedule" && <SchedulingPanel notionId={notionId} userId={currentUserId} />}
               {tab === "split" && <BillSplitPanel notionId={notionId} userId={currentUserId} />}
