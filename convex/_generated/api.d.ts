@@ -9,6 +9,7 @@
  */
 
 import type * as ai from "../ai.js";
+import type * as availability from "../availability.js";
 import type * as equipment from "../equipment.js";
 import type * as expenses from "../expenses.js";
 import type * as geo from "../geo.js";
@@ -31,6 +32,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   ai: typeof ai;
+  availability: typeof availability;
   equipment: typeof equipment;
   expenses: typeof expenses;
   geo: typeof geo;

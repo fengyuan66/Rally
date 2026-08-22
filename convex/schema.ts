@@ -125,6 +125,43 @@ export default defineSchema({
     .index("by_slot", ["slotId"])
     .index("by_slot_and_user", ["slotId", "userId"]),
 
+  // LettuceMeet-style availability polls. `scheduleSlots` above stays the
+  // lightweight "propose one concrete time" layer; a poll is the layer under
+  // it, where everyone paints the times they *could* do on a day x time grid
+  // and the group reads the overlap off a heatmap.
+  availabilityPolls: defineTable({
+    notionId: v.id("notions"),
+    title: v.string(),
+    // "YYYY-MM-DD" local dates, ascending. Bounded by MAX_POLL_DATES.
+    dates: v.array(v.string()),
+    // Minutes from local midnight bounding each day column, and the height of
+    // one cell. slotCount per day = (endMinute - startMinute) / slotMinutes.
+    startMinute: v.number(),
+    endMinute: v.number(),
+    slotMinutes: v.number(),
+    timeZone: v.string(),
+    createdBy: v.id("users"),
+    createdAt: v.number(),
+    // Set when the group locks a winner; mirrors into a `scheduleSlots` row.
+    finalizedDate: v.optional(v.string()),
+    finalizedSlotIndex: v.optional(v.number()),
+    finalizedSlotId: v.optional(v.id("scheduleSlots")),
+  }).index("by_notion", ["notionId"]),
+
+  // One row per (poll, user, date) holding that day's painted slot indexes.
+  // Per-day rather than per-cell keeps writes small and rows bounded: a day
+  // can hold at most 96 indexes (15-min cells over 24h).
+  availabilityEntries: defineTable({
+    pollId: v.id("availabilityPolls"),
+    userId: v.id("users"),
+    date: v.string(),
+    slots: v.array(v.number()),
+    updatedAt: v.number(),
+  })
+    .index("by_poll", ["pollId"])
+    .index("by_poll_and_user", ["pollId", "userId"])
+    .index("by_poll_and_user_and_date", ["pollId", "userId", "date"]),
+
   expenses: defineTable({
     notionId: v.id("notions"),
     paidBy: v.id("users"),
