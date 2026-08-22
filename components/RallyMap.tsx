@@ -31,21 +31,220 @@ const NOTION_COLOR: Record<NotionPin["type"], string> = {
   business: "#ea580c",
 };
 
+const STATUSES_SOURCE_ID = "statuses";
+const CLUSTERS_LAYER_ID = "status-clusters";
+const CLUSTER_COUNT_LAYER_ID = "status-cluster-count";
+const UNCLUSTERED_LAYER_ID = "status-unclustered-point";
+const RADIUS_SOURCE_ID = "radius-circle";
+const RADIUS_FILL_LAYER_ID = "radius-circle-fill";
+const RADIUS_OUTLINE_LAYER_ID = "radius-circle-outline";
+const ROUTE_SOURCE_ID = "route-line";
+const ROUTE_LAYER_ID = "route-line-layer";
+
+// --- Geo helpers (no turf/deps — plain haversine math) ---
+
+const EARTH_RADIUS_M = 6371000;
+
+function toRad(deg: number) {
+  return (deg * Math.PI) / 180;
+}
+function toDeg(rad: number) {
+  return (rad * 180) / Math.PI;
+}
+
+/** Great-circle distance in meters between two lat/lng points. */
+function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return EARTH_RADIUS_M * c;
+}
+
+/** Destination point given a start, bearing (deg, 0 = north), and distance (m). */
+function destinationPoint(lat: number, lng: number, bearingDeg: number, distanceM: number) {
+  const angDist = distanceM / EARTH_RADIUS_M;
+  const bearing = toRad(bearingDeg);
+  const lat1 = toRad(lat);
+  const lng1 = toRad(lng);
+
+  const lat2 = Math.asin(
+    Math.sin(lat1) * Math.cos(angDist) + Math.cos(lat1) * Math.sin(angDist) * Math.cos(bearing),
+  );
+  const lng2 =
+    lng1 +
+    Math.atan2(
+      Math.sin(bearing) * Math.sin(angDist) * Math.cos(lat1),
+      Math.cos(angDist) - Math.sin(lat1) * Math.sin(lat2),
+    );
+
+  return { lat: toDeg(lat2), lng: toDeg(lng2) };
+}
+
+/** GeoJSON polygon ring approximating a circle on the sphere. */
+function circlePolygon(centerLat: number, centerLng: number, radiusM: number, steps = 64) {
+  const coords: [number, number][] = [];
+  for (let i = 0; i <= steps; i++) {
+    const angle = (i / steps) * 360;
+    const { lat, lng } = destinationPoint(centerLat, centerLng, angle, radiusM);
+    coords.push([lng, lat]);
+  }
+  return {
+    type: "Feature" as const,
+    properties: {},
+    geometry: { type: "Polygon" as const, coordinates: [coords] },
+  };
+}
+
+// Average walking speed used for the ETA label (~5 km/h).
+const WALK_SPEED_M_PER_S = 1.39;
+
+function formatDistance(m: number): string {
+  return m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
+}
+
+function formatEtaLabel(distanceM: number): string {
+  const minutes = Math.max(1, Math.round(distanceM / WALK_SPEED_M_PER_S / 60));
+  return `${formatDistance(distanceM)} · ${minutes} min walk`;
+}
+
 interface RallyMapProps {
   statuses: StatusPin[];
   notions: NotionPin[];
   onLocate: (lat: number, lng: number) => void;
   onNotionClick?: (id: string) => void;
+  /** Radius (meters) of the draggable radius-selector circle around "you are here". Omit/undefined to hide it. */
+  radiusMeters?: number;
+  /** Called with the new radius (meters) when the user drags the radius handle. */
+  onRadiusChange?: (meters: number) => void;
+  /** Notion to draw a straight route/ETA line to from "you are here". Omit/null to hide it. */
+  selectedNotion?: NotionPin | null;
 }
 
-export default function RallyMap({ statuses, notions, onLocate, onNotionClick }: RallyMapProps) {
+export default function RallyMap({
+  statuses,
+  notions,
+  onLocate,
+  onNotionClick,
+  radiusMeters,
+  onRadiusChange,
+  selectedNotion,
+}: RallyMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
+  const mapLoadedRef = useRef(false);
   const youMarkerRef = useRef<maplibregl.Marker | null>(null);
-  const statusMarkersRef = useRef<maplibregl.Marker[]>([]);
+  const youLocationRef = useRef<{ lat: number; lng: number } | null>(null);
   const notionMarkersRef = useRef<maplibregl.Marker[]>([]);
+  const radiusHandleRef = useRef<maplibregl.Marker | null>(null);
+  const routeLabelRef = useRef<maplibregl.Marker | null>(null);
+
   const onLocateRef = useRef(onLocate);
   onLocateRef.current = onLocate;
+  const onRadiusChangeRef = useRef(onRadiusChange);
+  onRadiusChangeRef.current = onRadiusChange;
+  const statusesRef = useRef(statuses);
+  statusesRef.current = statuses;
+  const radiusMetersRef = useRef(radiusMeters);
+  radiusMetersRef.current = radiusMeters;
+  const selectedNotionRef = useRef(selectedNotion);
+  selectedNotionRef.current = selectedNotion;
+
+  // Renders the radius circle (and its drag handle) around `center` at `meters`.
+  // Called on init, on you-marker moves, and whenever radiusMeters changes.
+  const renderRadiusCircle = (map: maplibregl.Map, center: { lat: number; lng: number } | null, meters: number | undefined) => {
+    const source = map.getSource(RADIUS_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+    if (!source) return;
+
+    if (!center || !meters || meters <= 0) {
+      source.setData({ type: "FeatureCollection", features: [] });
+      radiusHandleRef.current?.remove();
+      radiusHandleRef.current = null;
+      return;
+    }
+
+    source.setData({ type: "FeatureCollection", features: [circlePolygon(center.lat, center.lng, meters)] });
+
+    const handlePos = destinationPoint(center.lat, center.lng, 90, meters);
+    if (!radiusHandleRef.current) {
+      const el = document.createElement("div");
+      el.className = "h-4 w-4 rounded-full border-2 border-white bg-amber-500 shadow cursor-ew-resize";
+      const handle = new maplibregl.Marker({ element: el, draggable: true })
+        .setLngLat([handlePos.lng, handlePos.lat])
+        .addTo(map);
+
+      handle.on("drag", () => {
+        const c = youLocationRef.current;
+        if (!c) return;
+        const { lat, lng } = handle.getLngLat();
+        const r = haversineMeters(c.lat, c.lng, lat, lng);
+        source.setData({ type: "FeatureCollection", features: [circlePolygon(c.lat, c.lng, r)] });
+      });
+      handle.on("dragend", () => {
+        const c = youLocationRef.current;
+        if (!c) return;
+        const { lat, lng } = handle.getLngLat();
+        const r = Math.max(1, haversineMeters(c.lat, c.lng, lat, lng));
+        // Snap the handle back onto the due-east point of the final radius.
+        const snapped = destinationPoint(c.lat, c.lng, 90, r);
+        handle.setLngLat([snapped.lng, snapped.lat]);
+        source.setData({ type: "FeatureCollection", features: [circlePolygon(c.lat, c.lng, r)] });
+        onRadiusChangeRef.current?.(r);
+      });
+
+      radiusHandleRef.current = handle;
+    } else {
+      radiusHandleRef.current.setLngLat([handlePos.lng, handlePos.lat]);
+    }
+  };
+
+  // Renders the straight route line + ETA label from `center` to `notion`.
+  const renderRoute = (map: maplibregl.Map, center: { lat: number; lng: number } | null, notion: NotionPin | null | undefined) => {
+    const source = map.getSource(ROUTE_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+    if (!source) return;
+
+    if (!center || !notion) {
+      source.setData({ type: "FeatureCollection", features: [] });
+      routeLabelRef.current?.remove();
+      routeLabelRef.current = null;
+      return;
+    }
+
+    source.setData({
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          properties: {},
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [center.lng, center.lat],
+              [notion.lng, notion.lat],
+            ],
+          },
+        },
+      ],
+    });
+
+    const distanceM = haversineMeters(center.lat, center.lng, notion.lat, notion.lng);
+    const midLat = (center.lat + notion.lat) / 2;
+    const midLng = (center.lng + notion.lng) / 2;
+
+    if (!routeLabelRef.current) {
+      const el = document.createElement("div");
+      el.className =
+        "rounded-full bg-white px-2 py-0.5 text-xs font-medium text-neutral-800 shadow border border-neutral-200 whitespace-nowrap pointer-events-none";
+      routeLabelRef.current = new maplibregl.Marker({ element: el, anchor: "center" })
+        .setLngLat([midLng, midLat])
+        .addTo(map);
+    } else {
+      routeLabelRef.current.setLngLat([midLng, midLat]);
+    }
+    routeLabelRef.current.getElement().textContent = formatEtaLabel(distanceM);
+  };
 
   // Map init + geolocation. Runs once.
   useEffect(() => {
@@ -73,23 +272,140 @@ export default function RallyMap({ statuses, notions, onLocate, onNotionClick }:
     // an inaccurate or IP-based geolocation fix for testing — see plan.md M1
     // verification. Real device GPS still drives the initial placement.
     const placeYouMarker = (lat: number, lng: number) => {
+      youLocationRef.current = { lat, lng };
       if (youMarkerRef.current) {
         youMarkerRef.current.setLngLat([lng, lat]);
-        return;
+      } else {
+        const el = document.createElement("div");
+        el.className = "h-4 w-4 rounded-full border-2 border-white bg-blue-600 shadow cursor-grab";
+        const marker = new maplibregl.Marker({ element: el, draggable: true }).setLngLat([lng, lat]).addTo(map);
+        marker.on("dragend", () => {
+          const pos = marker.getLngLat();
+          youLocationRef.current = { lat: pos.lat, lng: pos.lng };
+          onLocateRef.current(pos.lat, pos.lng);
+          if (mapLoadedRef.current) {
+            renderRadiusCircle(map, youLocationRef.current, radiusMetersRef.current);
+            renderRoute(map, youLocationRef.current, selectedNotionRef.current);
+          }
+        });
+        youMarkerRef.current = marker;
       }
-      const el = document.createElement("div");
-      el.className = "h-4 w-4 rounded-full border-2 border-white bg-blue-600 shadow cursor-grab";
-      const marker = new maplibregl.Marker({ element: el, draggable: true }).setLngLat([lng, lat]).addTo(map);
-      marker.on("dragend", () => {
-        const { lat, lng } = marker.getLngLat();
-        onLocateRef.current(lat, lng);
-      });
-      youMarkerRef.current = marker;
+      if (mapLoadedRef.current) {
+        renderRadiusCircle(map, youLocationRef.current, radiusMetersRef.current);
+        renderRoute(map, youLocationRef.current, selectedNotionRef.current);
+      }
     };
 
     map.on("click", (e) => {
       placeYouMarker(e.lngLat.lat, e.lngLat.lng);
       onLocateRef.current(e.lngLat.lat, e.lngLat.lng);
+    });
+
+    map.on("load", () => {
+      // Clustered presence layer for `statuses`.
+      map.addSource(STATUSES_SOURCE_ID, {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+        cluster: true,
+        clusterMaxZoom: 16,
+        clusterRadius: 50,
+      });
+      map.addLayer({
+        id: CLUSTERS_LAYER_ID,
+        type: "circle",
+        source: STATUSES_SOURCE_ID,
+        filter: ["has", "point_count"],
+        paint: {
+          "circle-color": "#4b5563",
+          "circle-opacity": 0.85,
+          "circle-radius": ["step", ["get", "point_count"], 14, 10, 18, 25, 24],
+          "circle-stroke-width": 2,
+          "circle-stroke-color": "#ffffff",
+        },
+      });
+      map.addLayer({
+        id: CLUSTER_COUNT_LAYER_ID,
+        type: "symbol",
+        source: STATUSES_SOURCE_ID,
+        filter: ["has", "point_count"],
+        layout: {
+          "text-field": ["get", "point_count_abbreviated"],
+          "text-size": 12,
+        },
+        paint: { "text-color": "#ffffff" },
+      });
+      map.addLayer({
+        id: UNCLUSTERED_LAYER_ID,
+        type: "circle",
+        source: STATUSES_SOURCE_ID,
+        filter: ["!", ["has", "point_count"]],
+        paint: {
+          "circle-color": "#6b7280",
+          "circle-opacity": 0.85,
+          "circle-radius": 6,
+          "circle-stroke-width": 2,
+          "circle-stroke-color": "#ffffff",
+        },
+      });
+
+      map.on("click", CLUSTERS_LAYER_ID, (e) => {
+        const features = map.queryRenderedFeatures(e.point, { layers: [CLUSTERS_LAYER_ID] });
+        const clusterId = features[0]?.properties?.cluster_id;
+        const source = map.getSource(STATUSES_SOURCE_ID) as maplibregl.GeoJSONSource;
+        if (clusterId == null) return;
+        source
+          .getClusterExpansionZoom(clusterId)
+          .then((zoom) => {
+            const geom = features[0].geometry;
+            if (geom.type !== "Point") return;
+            map.easeTo({ center: geom.coordinates as [number, number], zoom: zoom ?? map.getZoom() + 1 });
+          })
+          .catch(() => {});
+      });
+      map.on("mouseenter", CLUSTERS_LAYER_ID, () => (map.getCanvas().style.cursor = "pointer"));
+      map.on("mouseleave", CLUSTERS_LAYER_ID, () => (map.getCanvas().style.cursor = ""));
+      map.on("mouseenter", UNCLUSTERED_LAYER_ID, () => (map.getCanvas().style.cursor = "pointer"));
+      map.on("mouseleave", UNCLUSTERED_LAYER_ID, () => (map.getCanvas().style.cursor = ""));
+
+      // Radius-selector circle.
+      map.addSource(RADIUS_SOURCE_ID, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({
+        id: RADIUS_FILL_LAYER_ID,
+        type: "fill",
+        source: RADIUS_SOURCE_ID,
+        paint: { "fill-color": "#f59e0b", "fill-opacity": 0.1 },
+      });
+      map.addLayer({
+        id: RADIUS_OUTLINE_LAYER_ID,
+        type: "line",
+        source: RADIUS_SOURCE_ID,
+        paint: { "line-color": "#f59e0b", "line-width": 2 },
+      });
+
+      // Route/ETA line.
+      map.addSource(ROUTE_SOURCE_ID, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({
+        id: ROUTE_LAYER_ID,
+        type: "line",
+        source: ROUTE_SOURCE_ID,
+        layout: { "line-cap": "round" },
+        paint: { "line-color": "#2563eb", "line-width": 3, "line-dasharray": [1, 1.5] },
+      });
+
+      mapLoadedRef.current = true;
+
+      // Paint with whatever data has arrived by now.
+      const statusesSource = map.getSource(STATUSES_SOURCE_ID) as maplibregl.GeoJSONSource;
+      statusesSource.setData({
+        type: "FeatureCollection",
+        features: statusesRef.current.map((s) => ({
+          type: "Feature" as const,
+          properties: { id: s.id, name: s.name, mood: s.mood },
+          geometry: { type: "Point" as const, coordinates: [s.lng, s.lat] },
+        })),
+      });
+      renderRadiusCircle(map, youLocationRef.current, radiusMetersRef.current);
+      renderRoute(map, youLocationRef.current, selectedNotionRef.current);
     });
 
     if (typeof navigator !== "undefined" && navigator.geolocation) {
@@ -112,23 +428,25 @@ export default function RallyMap({ statuses, notions, onLocate, onNotionClick }:
     }
 
     return () => {
+      mapLoadedRef.current = false;
       map.remove();
       mapRef.current = null;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Nearby-status dots. Plain markers for now — see plan.md M2 for the
-  // clustered layer upgrade.
+  // Nearby-status dots — clustered GeoJSON source (see map init's `load` handler).
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
-
-    statusMarkersRef.current.forEach((m) => m.remove());
-    statusMarkersRef.current = statuses.map((s) => {
-      const el = document.createElement("div");
-      el.className = "h-3 w-3 rounded-full bg-neutral-500/80 border border-white";
-      el.title = `${s.name} (${s.mood})`;
-      return new maplibregl.Marker({ element: el }).setLngLat([s.lng, s.lat]).addTo(map);
+    if (!map || !mapLoadedRef.current) return;
+    const source = map.getSource(STATUSES_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+    source?.setData({
+      type: "FeatureCollection",
+      features: statuses.map((s) => ({
+        type: "Feature" as const,
+        properties: { id: s.id, name: s.name, mood: s.mood },
+        geometry: { type: "Point" as const, coordinates: [s.lng, s.lat] },
+      })),
     });
   }, [statuses]);
 
@@ -147,6 +465,22 @@ export default function RallyMap({ statuses, notions, onLocate, onNotionClick }:
       return new maplibregl.Marker({ element: el }).setLngLat([n.lng, n.lat]).addTo(map);
     });
   }, [notions, onNotionClick]);
+
+  // Radius-selector circle — redraw whenever the caller changes `radiusMeters`.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapLoadedRef.current) return;
+    renderRadiusCircle(map, youLocationRef.current, radiusMeters);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [radiusMeters]);
+
+  // Route/ETA line — redraw whenever the caller changes `selectedNotion`.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapLoadedRef.current) return;
+    renderRoute(map, youLocationRef.current, selectedNotion ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedNotion]);
 
   return <div ref={containerRef} className="h-full w-full" />;
 }
