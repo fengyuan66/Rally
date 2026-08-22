@@ -7,6 +7,21 @@ import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { useDevUser } from "@/lib/devUser";
 import { moodById } from "@/lib/moods";
+import { VotingPanel } from "@/components/VotingPanel";
+import { SchedulingPanel } from "@/components/SchedulingPanel";
+import { BillSplitPanel } from "@/components/BillSplitPanel";
+import { EquipmentList } from "@/components/EquipmentList";
+import { TripPlanner } from "@/components/TripPlanner";
+
+const TABS = [
+  { id: "chat", label: "💬 Chat" },
+  { id: "vote", label: "🗳️ Vote" },
+  { id: "schedule", label: "📅 Schedule" },
+  { id: "split", label: "💸 Split" },
+  { id: "gear", label: "🎒 Gear" },
+  { id: "trip", label: "🗺️ Trip" },
+] as const;
+type TabId = (typeof TABS)[number]["id"];
 
 export default function NotionRoom({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -20,6 +35,7 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
   const close = useMutation(api.notions.close);
 
   const [draft, setDraft] = useState("");
+  const [tab, setTab] = useState<TabId>("chat");
 
   if (data === undefined || messages === undefined || !userId) {
     return <main className="flex h-dvh items-center justify-center">Loading…</main>;
@@ -71,28 +87,56 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
         ))}
       </div>
 
-      <div className="mt-4 flex-1 space-y-2 overflow-y-auto rounded-xl bg-neutral-50 p-3">
-        {messages.length === 0 && <p className="text-sm text-neutral-400">No messages yet.</p>}
-        {messages.map((m) => (
-          <div key={m._id} className="text-sm">
-            <span className="font-semibold">{m.user?.name ?? "someone"}: </span>
-            {m.body}
-          </div>
+      <div className="mt-3 flex gap-1 overflow-x-auto">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            onClick={() => setTab(t.id)}
+            className={`whitespace-nowrap rounded-full px-3 py-1 text-sm font-semibold ${
+              tab === t.id ? "bg-blue-600 text-white" : "bg-neutral-100 text-neutral-600"
+            }`}
+          >
+            {t.label}
+          </button>
         ))}
       </div>
 
-      {notion.state !== "closed" && (
-        <div className="mt-3 flex gap-2">
-          <input
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && handleSend()}
-            placeholder="Say something…"
-            className="flex-1 rounded-lg border border-neutral-300 px-3 py-2 text-sm"
-          />
-          <button onClick={handleSend} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white">
-            Send
-          </button>
+      {tab === "chat" && (
+        <>
+          <div className="mt-3 flex-1 space-y-2 overflow-y-auto rounded-xl bg-neutral-50 p-3">
+            {messages.length === 0 && <p className="text-sm text-neutral-400">No messages yet.</p>}
+            {messages.map((m) => (
+              <div key={m._id} className="text-sm">
+                <span className="font-semibold">{m.user?.name ?? "someone"}: </span>
+                {m.body}
+              </div>
+            ))}
+          </div>
+
+          {notion.state !== "closed" && (
+            <div className="mt-3 flex gap-2">
+              <input
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && handleSend()}
+                placeholder="Say something…"
+                className="flex-1 rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+              />
+              <button onClick={handleSend} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white">
+                Send
+              </button>
+            </div>
+          )}
+        </>
+      )}
+
+      {tab !== "chat" && (
+        <div className="mt-3 flex-1 space-y-3 overflow-y-auto pb-2">
+          {tab === "vote" && <VotingPanel notionId={notionId} userId={userId} />}
+          {tab === "schedule" && <SchedulingPanel notionId={notionId} userId={userId} />}
+          {tab === "split" && <BillSplitPanel notionId={notionId} userId={userId} />}
+          {tab === "gear" && <EquipmentList notionId={notionId} userId={userId} />}
+          {tab === "trip" && <TripPlanner notionId={notionId} userId={userId} />}
         </div>
       )}
 

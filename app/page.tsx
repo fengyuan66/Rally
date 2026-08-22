@@ -8,6 +8,7 @@ import { api } from "@/convex/_generated/api";
 import { useDevUser } from "@/lib/devUser";
 import { DownForSomething } from "@/components/DownForSomething";
 import { DiscoverPanel } from "@/components/DiscoverPanel";
+import { ProfileEditor } from "@/components/ProfileEditor";
 import type { NotionPin, StatusPin } from "@/components/RallyMap";
 
 // MapLibre touches `window` at import time, so it can't run on the server.
@@ -20,6 +21,7 @@ export default function Home() {
   const { userId } = useDevUser();
   const [location, setLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [mode, setMode] = useState<"down" | "discover">("down");
+  const [showProfile, setShowProfile] = useState(false);
 
   const nearby = useQuery(
     api.statuses.nearby,
@@ -50,6 +52,23 @@ export default function Home() {
         onLocate={(lat, lng) => setLocation({ lat, lng })}
         onNotionClick={(id) => router.push(`/notion/${id}`)}
       />
+      <div className="pointer-events-none absolute inset-0 z-10 p-4 sm:p-6">
+        {userId && (
+          <div className="pointer-events-auto w-fit">
+            <button
+              onClick={() => setShowProfile((v) => !v)}
+              className="rounded-full border border-neutral-200 bg-white px-3 py-1.5 text-sm font-semibold shadow-xl"
+            >
+              👤 Profile
+            </button>
+            {showProfile && (
+              <div className="mt-2 w-72">
+                <ProfileEditor userId={userId} />
+              </div>
+            )}
+          </div>
+        )}
+      </div>
       <div className="pointer-events-none absolute inset-0 z-10 flex items-end justify-center p-4 sm:items-center sm:justify-end sm:p-6">
         <div className="pointer-events-auto flex flex-col items-center gap-2 sm:items-end">
           {userId && (

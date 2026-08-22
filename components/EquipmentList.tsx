@@ -61,7 +61,7 @@ export function EquipmentList({ notionId, userId }: EquipmentListProps) {
                       {bringingYou ? "You're bringing this" : `${item.checkedByUser?.name ?? "someone"} is bringing this`}
                     </span>
                   ) : (
-                    <span className="text-neutral-400">no one's bringing this yet</span>
+                    <span className="text-neutral-400">no one&apos;s bringing this yet</span>
                   )}
                 </p>
               </div>
