@@ -10,6 +10,7 @@ import { DownForSomething } from "@/components/DownForSomething";
 import { DiscoverPanel } from "@/components/DiscoverPanel";
 import { ProfileEditor } from "@/components/ProfileEditor";
 import { NotionCard } from "@/components/NotionCard";
+import { CreateNotion } from "@/components/CreateNotion";
 import { Id } from "@/convex/_generated/dataModel";
 import type { NotionPin, PlacePin, StatusPin } from "@/components/RallyMap";
 import {
@@ -36,7 +37,7 @@ export default function Home() {
   const { userId } = useDevUser();
   const [location, setLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [searchRadiusMeters, setSearchRadiusMeters] = useState(DEFAULT_SEARCH_RADIUS_METERS);
-  const [mode, setMode] = useState<"down" | "discover">("down");
+  const [mode, setMode] = useState<"down" | "discover" | "create">("down");
   const [showProfile, setShowProfile] = useState(false);
   const [showPlaces, setShowPlaces] = useState(true);
   const [selectedNotionId, setSelectedNotionId] = useState<Id<"notions"> | null>(null);
@@ -251,6 +252,14 @@ export default function Home() {
               >
                 Discover
               </button>
+              <button
+                onClick={() => setMode("create")}
+                className={`flex-1 py-1.5 text-sm font-semibold ${
+                  mode === "create" ? "bg-violet-600 text-white" : "text-neutral-600"
+                }`}
+              >
+                Create
+              </button>
             </div>
           )}
           {userId && mode === "down" && (
@@ -259,6 +268,7 @@ export default function Home() {
           {userId && mode === "discover" && (
             <DiscoverPanel userId={userId} location={location} radiusMeters={searchRadiusMeters} />
           )}
+          {userId && mode === "create" && <CreateNotion userId={userId} location={location} />}
           {location && (
             <p className="pointer-events-none rounded-full bg-white/90 px-3 py-1 text-xs text-neutral-500 shadow">
               📍 {location.lat.toFixed(4)}, {location.lng.toFixed(4)} · searching within {formatSearchRadius(searchRadiusMeters)}

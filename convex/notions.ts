@@ -35,6 +35,16 @@ async function insertNotion(
     invitedUserIds: Id<"users">[];
   },
 ) {
+  // The RALLY flow permits public Notions only after ID verification. Keep
+  // this rule on the server so a modified client cannot expose an unverified
+  // user's activity publicly.
+  if (args.type === "public") {
+    const creator = await ctx.db.get(args.createdBy);
+    if (!creator?.idVerified) {
+      throw new Error("Complete ID verification before creating a public Notion");
+    }
+  }
+
   const notionId = await ctx.db.insert("notions", {
     title: args.title,
     blurb: args.blurb,
