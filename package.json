@@ -10,6 +10,8 @@
     "convex:dev": "convex dev"
   },
   "dependencies": {
+    "@auth/core": "^0.41.3",
+    "@convex-dev/auth": "^0.0.95",
     "convex": "^1.24.0",
     "maplibre-gl": "^4.7.1",
     "next": "^15.1.0",

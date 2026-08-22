@@ -1,14 +1,15 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
+import { requireMember } from "./identity";
 
 export const createVote = mutation({
   args: {
     notionId: v.id("notions"),
-    createdBy: v.id("users"),
     question: v.string(),
     options: v.array(v.string()),
   },
   handler: async (ctx, args) => {
+    const createdBy = await requireMember(ctx, args.notionId);
     const question = args.question.trim();
     const options = args.options.map((o) => o.trim()).filter((o) => o.length > 0);
     if (!question) throw new Error("Question is required");
@@ -18,7 +19,7 @@ export const createVote = mutation({
       notionId: args.notionId,
       question,
       options,
-      createdBy: args.createdBy,
+      createdBy,
       createdAt: Date.now(),
     });
   },
@@ -27,12 +28,12 @@ export const createVote = mutation({
 export const castBallot = mutation({
   args: {
     voteId: v.id("votes"),
-    userId: v.id("users"),
     optionIndex: v.number(),
   },
-  handler: async (ctx, { voteId, userId, optionIndex }) => {
+  handler: async (ctx, { voteId, optionIndex }) => {
     const vote = await ctx.db.get(voteId);
     if (!vote) throw new Error("Vote not found");
+    const userId = await requireMember(ctx, vote.notionId);
     if (optionIndex < 0 || optionIndex >= vote.options.length) {
       throw new Error("Invalid option");
     }
@@ -54,6 +55,7 @@ export const castBallot = mutation({
 export const listForNotion = query({
   args: { notionId: v.id("notions") },
   handler: async (ctx, { notionId }) => {
+    await requireMember(ctx, notionId);
     return await ctx.db
       .query("votes")
       .withIndex("by_notion", (q) => q.eq("notionId", notionId))
@@ -61,11 +63,14 @@ export const listForNotion = query({
   },
 });
 
+// `myOptionIndex` is the signed-in user's own ballot — previously any client
+// could read anyone's by passing their id.
 export const results = query({
-  args: { voteId: v.id("votes"), userId: v.optional(v.id("users")) },
-  handler: async (ctx, { voteId, userId }) => {
+  args: { voteId: v.id("votes") },
+  handler: async (ctx, { voteId }) => {
     const vote = await ctx.db.get(voteId);
     if (!vote) return null;
+    const userId = await requireMember(ctx, vote.notionId);
 
     const ballots = await ctx.db
       .query("voteBallots")
@@ -76,7 +81,7 @@ export const results = query({
       (_, i) => ballots.filter((b) => b.optionIndex === i).length,
     );
 
-    const myBallot = userId ? ballots.find((b) => b.userId === userId) : undefined;
+    const myBallot = ballots.find((b) => b.userId === userId);
 
     return {
       question: vote.question,

@@ -6,7 +6,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
-import { useDevUser } from "@/lib/devUser";
+import { useCurrentUser } from "@/lib/currentUser";
 import { moodById } from "@/lib/moods";
 import { VotingPanel } from "@/components/VotingPanel";
 import { SchedulingPanel } from "@/components/SchedulingPanel";
@@ -31,7 +31,6 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
   const { id } = use(params);
   const notionId = id as Id<"notions">;
   const router = useRouter();
-  const { userId } = useDevUser();
   const [location, setLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(390);
@@ -39,10 +38,17 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
   const [tab, setTab] = useState<TabId>("chat");
 
   const data = useQuery(api.notions.get, { notionId });
-  const messages = useQuery(api.messages.list, { notionId });
+  const { userId } = useCurrentUser();
+  // The room's group tools are member-only on the server now, so don't ask for
+  // them until we know this user is in the room.
+  const isMember =
+    data && userId ? data.members.some((m) => m.userId === userId) : false;
+  const messages = useQuery(api.messages.list, isMember ? { notionId } : "skip");
+  const joinNotion = useMutation(api.notions.join);
+  const [joining, setJoining] = useState(false);
   const nearby = useQuery(
     api.statuses.nearby,
-    location ? { lat: location.lat, lng: location.lng, radiusMeters: 5000, excludeUserId: userId ?? undefined } : "skip",
+    location ? { lat: location.lat, lng: location.lng, radiusMeters: 5000 } : "skip",
   );
   const openNotions = useQuery(
     api.notions.open,
@@ -51,11 +57,50 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
   const send = useMutation(api.messages.send);
   const close = useMutation(api.notions.close);
 
-  if (data === undefined || messages === undefined || !userId) {
+  if (data === undefined || !userId) {
     return <main className="flex h-dvh items-center justify-center">Loading…</main>;
   }
   if (data === null) {
     return <main className="flex h-dvh items-center justify-center">This Notion doesn&apos;t exist.</main>;
+  }
+
+  // Reached by tapping another pin from inside a room, or by a shared link.
+  if (!isMember) {
+    return (
+      <main className="flex h-dvh flex-col items-center justify-center gap-4 p-6 text-center">
+        <div>
+          <h1 className="text-xl font-bold">{data.notion.title}</h1>
+          <p className="mt-1 text-neutral-600">{data.notion.blurb}</p>
+          <p className="mt-1 text-sm text-neutral-500">
+            {data.notion.placeName} · {data.notion.walkMinutes}-min walk
+          </p>
+        </div>
+        <p className="text-sm text-neutral-500">Join to see the chat and the group tools.</p>
+        <div className="flex gap-2">
+          <button
+            onClick={async () => {
+              setJoining(true);
+              try {
+                await joinNotion({ notionId });
+              } finally {
+                setJoining(false);
+              }
+            }}
+            disabled={joining || data.notion.state === "closed"}
+            className="rounded-xl bg-blue-600 px-5 py-2 font-semibold text-white disabled:opacity-50"
+          >
+            {data.notion.state === "closed" ? "Closed" : joining ? "Joining…" : "JOIN"}
+          </button>
+          <button onClick={() => router.push("/")} className="rounded-xl border border-neutral-300 px-5 py-2 font-semibold">
+            Back to map
+          </button>
+        </div>
+      </main>
+    );
+  }
+
+  if (messages === undefined) {
+    return <main className="flex h-dvh items-center justify-center">Loading…</main>;
   }
 
   const currentUserId = userId;
@@ -83,11 +128,11 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
     const body = draft.trim();
     if (!body) return;
     setDraft("");
-    await send({ notionId, userId: currentUserId, body });
+    await send({ notionId, body });
   }
 
   async function handleClose() {
-    await close({ notionId, userId: currentUserId });
+    await close({ notionId });
     router.push("/");
   }
 
@@ -164,11 +209,11 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
             </>
           ) : (
             <div className="mt-3 flex-1 overflow-y-auto pb-2">
-              {tab === "vote" && <VotingPanel notionId={notionId} userId={currentUserId} />}
+              {tab === "vote" && <VotingPanel notionId={notionId} />}
               {tab === "schedule" && <SchedulingPanel notionId={notionId} userId={currentUserId} />}
-              {tab === "split" && <BillSplitPanel notionId={notionId} userId={currentUserId} />}
+              {tab === "split" && <BillSplitPanel notionId={notionId} />}
               {tab === "gear" && <EquipmentList notionId={notionId} userId={currentUserId} />}
-              {tab === "trip" && <TripPlanner notionId={notionId} userId={currentUserId} />}
+              {tab === "trip" && <TripPlanner notionId={notionId} />}
             </div>
           )}
 

@@ -7,7 +7,6 @@ import { Id } from "@/convex/_generated/dataModel";
 
 interface BillSplitPanelProps {
   notionId: Id<"notions">;
-  userId: Id<"users">;
 }
 
 function formatDollars(cents: number) {
@@ -17,7 +16,7 @@ function formatDollars(cents: number) {
   });
 }
 
-export function BillSplitPanel({ notionId, userId }: BillSplitPanelProps) {
+export function BillSplitPanel({ notionId }: BillSplitPanelProps) {
   const notion = useQuery(api.notions.get, { notionId });
   const expenses = useQuery(api.expenses.listForNotion, { notionId });
   const addExpense = useMutation(api.expenses.addExpense);
@@ -42,7 +41,7 @@ export function BillSplitPanel({ notionId, userId }: BillSplitPanelProps) {
     setSubmitting(true);
     setError(null);
     try {
-      await addExpense({ notionId, paidBy: userId, description: trimmedDescription, amountCents });
+      await addExpense({ notionId, description: trimmedDescription, amountCents });
       setDescription("");
       setAmount("");
     } catch (e) {

@@ -8,12 +8,11 @@ import { Id } from "@/convex/_generated/dataModel";
 import { MOODS, MoodId } from "@/lib/moods";
 
 interface DiscoverPanelProps {
-  userId: Id<"users">;
   location: { lat: number; lng: number } | null;
   radiusMeters: number;
 }
 
-export function DiscoverPanel({ userId, location, radiusMeters }: DiscoverPanelProps) {
+export function DiscoverPanel({ location, radiusMeters }: DiscoverPanelProps) {
   const router = useRouter();
   const join = useMutation(api.notions.join);
 
@@ -44,7 +43,7 @@ export function DiscoverPanel({ userId, location, radiusMeters }: DiscoverPanelP
   async function handleJoin(notionId: Id<"notions">) {
     setJoiningId(notionId);
     try {
-      await join({ notionId, userId });
+      await join({ notionId });
       router.push(`/notion/${notionId}`);
     } finally {
       setJoiningId(null);

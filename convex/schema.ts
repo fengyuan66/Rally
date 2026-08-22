@@ -1,14 +1,29 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { authTables } from "@convex-dev/auth/server";
 
 export default defineSchema({
+  // @convex-dev/auth's own tables (authSessions, authAccounts, …). `users` is
+  // spread back out below so the auth identity and the Rally profile are one
+  // row — every `v.id("users")` elsewhere in this schema keeps pointing at it.
+  ...authTables,
+
+  // authTables.users supplies name/email/image/…; the fields after the spread
+  // are Rally's about-me profile (plan.md section 2). They are optional because
+  // @convex-dev/auth inserts this row itself during sign-up, before any Rally
+  // code runs — convex/auth.ts's `profile()` fills them in on the happy path.
   users: defineTable({
-    name: v.string(),
-    blurb: v.string(),
-    avatarSeed: v.string(),
-    idVerified: v.boolean(),
+    ...authTables.users.validator.fields,
+    blurb: v.optional(v.string()),
+    avatarSeed: v.optional(v.string()),
+    idVerified: v.optional(v.boolean()),
     demoKey: v.optional(v.string()),
-  }).index("by_demo_key", ["demoKey"]),
+  })
+    // Re-declared because overriding the table drops authTables' own indexes,
+    // which the Password provider looks accounts up by.
+    .index("email", ["email"])
+    .index("phone", ["phone"])
+    .index("by_demo_key", ["demoKey"]),
 
   // The "real-time market for human availability" from Daydream.md —
   // one active row per user who currently wants to do something.

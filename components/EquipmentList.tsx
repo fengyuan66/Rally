@@ -24,7 +24,7 @@ export function EquipmentList({ notionId, userId }: EquipmentListProps) {
     if (!trimmed) return;
     setAdding(true);
     try {
-      await addItem({ notionId, userId, label: trimmed });
+      await addItem({ notionId, label: trimmed });
       setLabel("");
     } finally {
       setAdding(false);
@@ -67,7 +67,7 @@ export function EquipmentList({ notionId, userId }: EquipmentListProps) {
               </div>
               <div className="flex shrink-0 flex-col items-end gap-1">
                 <button
-                  onClick={() => toggleChecked({ itemId: item._id, userId })}
+                  onClick={() => toggleChecked({ itemId: item._id })}
                   className={`rounded-lg px-2 py-1 text-xs font-semibold ${
                     bringingYou
                       ? "bg-blue-600 text-white"

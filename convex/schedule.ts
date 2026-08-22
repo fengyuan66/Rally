@@ -1,29 +1,34 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
+import { requireMember } from "./identity";
 
 export const proposeSlot = mutation({
   args: {
     notionId: v.id("notions"),
     label: v.string(),
     startTime: v.number(),
-    proposedBy: v.id("users"),
   },
   handler: async (ctx, args) => {
+    const proposedBy = await requireMember(ctx, args.notionId);
     const label = args.label.trim();
     if (!label) return null;
     return await ctx.db.insert("scheduleSlots", {
       notionId: args.notionId,
       label,
       startTime: args.startTime,
-      proposedBy: args.proposedBy,
+      proposedBy,
       createdAt: Date.now(),
     });
   },
 });
 
 export const pickSlot = mutation({
-  args: { slotId: v.id("scheduleSlots"), userId: v.id("users") },
-  handler: async (ctx, { slotId, userId }) => {
+  args: { slotId: v.id("scheduleSlots") },
+  handler: async (ctx, { slotId }) => {
+    const slot = await ctx.db.get(slotId);
+    if (!slot) throw new Error("Slot not found");
+    const userId = await requireMember(ctx, slot.notionId);
+
     const existing = await ctx.db
       .query("schedulePicks")
       .withIndex("by_slot_and_user", (q) => q.eq("slotId", slotId).eq("userId", userId))
@@ -40,8 +45,9 @@ export const pickSlot = mutation({
 });
 
 export const listForNotion = query({
-  args: { notionId: v.id("notions"), userId: v.optional(v.id("users")) },
-  handler: async (ctx, { notionId, userId }) => {
+  args: { notionId: v.id("notions") },
+  handler: async (ctx, { notionId }) => {
+    const userId = await requireMember(ctx, notionId);
     const slots = await ctx.db
       .query("scheduleSlots")
       .withIndex("by_notion", (q) => q.eq("notionId", notionId))
@@ -57,7 +63,7 @@ export const listForNotion = query({
         return {
           ...slot,
           pickCount: picks.length,
-          pickedByMe: userId ? picks.some((p) => p.userId === userId) : false,
+          pickedByMe: picks.some((p) => p.userId === userId),
         };
       }),
     );
