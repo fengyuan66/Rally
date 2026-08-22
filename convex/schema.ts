@@ -17,6 +17,26 @@ export default defineSchema({
     blurb: v.optional(v.string()),
     avatarSeed: v.optional(v.string()),
     idVerified: v.optional(v.boolean()),
+    // The ID check behind the public-Notion gate (plan.md 3.5). Absent until
+    // the user starts one. Holds the provider's decision and its opaque
+    // reference only — never the document fields the user typed in. See
+    // convex/idCheckProvider.ts. `idVerified` above is the denormalized flag
+    // convex/notions.ts reads, true only while status === "verified".
+    idCheck: v.optional(
+      v.object({
+        status: v.union(v.literal("pending"), v.literal("verified"), v.literal("rejected")),
+        provider: v.string(),
+        reference: v.string(),
+        documentType: v.union(
+          v.literal("passport"),
+          v.literal("drivers_license"),
+          v.literal("national_id"),
+        ),
+        submittedAt: v.number(),
+        decidedAt: v.optional(v.number()),
+        rejectionReason: v.optional(v.string()),
+      }),
+    ),
     demoKey: v.optional(v.string()),
   })
     // Re-declared because overriding the table drops authTables' own indexes,

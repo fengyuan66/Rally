@@ -16,6 +16,8 @@ import type * as equipment from "../equipment.js";
 import type * as expenses from "../expenses.js";
 import type * as geo from "../geo.js";
 import type * as http from "../http.js";
+import type * as idCheck from "../idCheck.js";
+import type * as idCheckProvider from "../idCheckProvider.js";
 import type * as identity from "../identity.js";
 import type * as messages from "../messages.js";
 import type * as notions from "../notions.js";
@@ -44,6 +46,8 @@ declare const fullApi: ApiFromModules<{
   expenses: typeof expenses;
   geo: typeof geo;
   http: typeof http;
+  idCheck: typeof idCheck;
+  idCheckProvider: typeof idCheckProvider;
   identity: typeof identity;
   messages: typeof messages;
   notions: typeof notions;
