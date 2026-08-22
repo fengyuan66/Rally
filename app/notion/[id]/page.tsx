@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { use, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
@@ -12,6 +13,9 @@ import { SchedulingPanel } from "@/components/SchedulingPanel";
 import { BillSplitPanel } from "@/components/BillSplitPanel";
 import { EquipmentList } from "@/components/EquipmentList";
 import { TripPlanner } from "@/components/TripPlanner";
+import type { NotionPin, StatusPin } from "@/components/RallyMap";
+
+const RallyMap = dynamic(() => import("@/components/RallyMap"), { ssr: false });
 
 const TABS = [
   { id: "chat", label: "💬 Chat" },
@@ -28,14 +32,24 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
   const notionId = id as Id<"notions">;
   const router = useRouter();
   const { userId } = useDevUser();
+  const [location, setLocation] = useState<{ lat: number; lng: number } | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarWidth, setSidebarWidth] = useState(390);
+  const [draft, setDraft] = useState("");
+  const [tab, setTab] = useState<TabId>("chat");
 
   const data = useQuery(api.notions.get, { notionId });
   const messages = useQuery(api.messages.list, { notionId });
+  const nearby = useQuery(
+    api.statuses.nearby,
+    location ? { lat: location.lat, lng: location.lng, radiusMeters: 5000, excludeUserId: userId ?? undefined } : "skip",
+  );
+  const openNotions = useQuery(
+    api.notions.open,
+    location ? { lat: location.lat, lng: location.lng, radiusMeters: 5000 } : "skip",
+  );
   const send = useMutation(api.messages.send);
   const close = useMutation(api.notions.close);
-
-  const [draft, setDraft] = useState("");
-  const [tab, setTab] = useState<TabId>("chat");
 
   if (data === undefined || messages === undefined || !userId) {
     return <main className="flex h-dvh items-center justify-center">Loading…</main>;
@@ -44,106 +58,122 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
     return <main className="flex h-dvh items-center justify-center">This Notion doesn&apos;t exist.</main>;
   }
 
+  const currentUserId = userId;
   const { notion, members } = data;
-  const isOwner = notion.createdBy === userId;
+  const isOwner = notion.createdBy === currentUserId;
   const mood = moodById(notion.mood);
+  const statusPins: StatusPin[] = (nearby ?? [])
+    .filter((entry) => entry.user)
+    .map((entry) => ({
+      id: entry.status._id,
+      lat: entry.status.lat,
+      lng: entry.status.lng,
+      mood: entry.status.mood,
+      name: entry.user!.name,
+    }));
+  const notionPins: NotionPin[] = (openNotions ?? []).map((entry) => ({
+    id: entry._id,
+    lat: entry.lat,
+    lng: entry.lng,
+    title: entry.title,
+    type: entry.type,
+  }));
 
   async function handleSend() {
     const body = draft.trim();
     if (!body) return;
     setDraft("");
-    await send({ notionId, userId: userId!, body });
+    await send({ notionId, userId: currentUserId, body });
   }
 
   async function handleClose() {
-    await close({ notionId, userId: userId! });
+    await close({ notionId, userId: currentUserId });
     router.push("/");
   }
 
   return (
-    <main className="mx-auto flex h-dvh max-w-lg flex-col p-4">
-      <button onClick={() => router.push("/")} className="self-start text-sm text-neutral-500">
-        ← map
-      </button>
-
-      <header className="mt-2">
-        <h1 className="text-xl font-bold">
-          {mood?.emoji} {notion.title}
-        </h1>
-        <p className="text-neutral-600">{notion.blurb}</p>
-        <p className="mt-1 text-sm text-neutral-500">
-          {notion.placeName} · leave in {notion.leaveInMinutes} min · {notion.walkMinutes}-min walk
-        </p>
-        <p className="mt-1 text-sm text-neutral-500">
-          {notion.state === "closed" ? "Closed" : `Open · ${notion.type}`}
-        </p>
-      </header>
-
-      <div className="mt-3 flex flex-wrap gap-2">
-        {members.map((m) => (
-          <span key={m._id} className="rounded-full bg-neutral-100 px-3 py-1 text-sm">
-            {m.user?.name ?? "someone"} {m.role === "owner" && "👑"}
-          </span>
-        ))}
-      </div>
-
-      <div className="mt-3 flex gap-1 overflow-x-auto">
-        {TABS.map((t) => (
+    <main className="flex h-dvh w-dvw overflow-hidden bg-neutral-100">
+      <section className="relative min-w-0 flex-1">
+        <RallyMap
+          statuses={statusPins}
+          notions={notionPins}
+          onLocate={(lat, lng) => setLocation({ lat, lng })}
+          onNotionClick={(clickedId) => {
+            if (clickedId !== notionId) router.push(`/notion/${clickedId}`);
+          }}
+          selectedNotion={{ id: notionId, lat: notion.lat, lng: notion.lng, title: notion.title, type: notion.type }}
+        />
+        {!sidebarOpen && (
           <button
-            key={t.id}
-            onClick={() => setTab(t.id)}
-            className={`whitespace-nowrap rounded-full px-3 py-1 text-sm font-semibold ${
-              tab === t.id ? "bg-blue-600 text-white" : "bg-neutral-100 text-neutral-600"
-            }`}
+            onClick={() => setSidebarOpen(true)}
+            className="absolute left-4 top-4 rounded-xl border border-neutral-200 bg-white px-3 py-2 text-sm font-semibold shadow-lg"
           >
-            {t.label}
+            ☰ Open controls
           </button>
-        ))}
-      </div>
+        )}
+      </section>
 
-      {tab === "chat" && (
-        <>
-          <div className="mt-3 flex-1 space-y-2 overflow-y-auto rounded-xl bg-neutral-50 p-3">
-            {messages.length === 0 && <p className="text-sm text-neutral-400">No messages yet.</p>}
-            {messages.map((m) => (
-              <div key={m._id} className="text-sm">
-                <span className="font-semibold">{m.user?.name ?? "someone"}: </span>
-                {m.body}
-              </div>
+      {sidebarOpen && (
+        <aside
+          className="z-10 flex h-full shrink-0 flex-col overflow-y-auto border-l border-neutral-200 bg-white p-4 shadow-xl"
+          style={{ width: `clamp(280px, ${sidebarWidth}px, 70vw)` }}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <button onClick={() => router.push("/")} className="text-sm text-neutral-500">
+              ← map
+            </button>
+            <button onClick={() => setSidebarOpen(false)} className="rounded-lg px-2 py-1 text-sm text-neutral-500 hover:bg-neutral-100">
+              Hide
+            </button>
+          </div>
+          <div className="mt-2 flex items-center gap-2">
+            <label htmlFor="sidebar-width" className="text-xs font-medium text-neutral-500">Panel width</label>
+            <input id="sidebar-width" type="range" min="280" max="640" step="10" value={sidebarWidth} onChange={(event) => setSidebarWidth(Number(event.target.value))} className="min-w-0 flex-1 accent-blue-600" />
+          </div>
+
+          <header className="mt-3">
+            <h1 className="text-xl font-bold">{mood?.emoji} {notion.title}</h1>
+            <p className="text-neutral-600">{notion.blurb}</p>
+            <p className="mt-1 text-sm text-neutral-500">{notion.placeName} · leave in {notion.leaveInMinutes} min · {notion.walkMinutes}-min walk</p>
+            <p className="mt-1 text-sm text-neutral-500">{notion.state === "closed" ? "Closed" : `Open · ${notion.type}`}</p>
+          </header>
+
+          <div className="mt-3 flex flex-wrap gap-2">
+            {members.map((member) => (
+              <span key={member._id} className="rounded-full bg-neutral-100 px-3 py-1 text-sm">
+                {member.user?.name ?? "someone"} {member.role === "owner" && "👑"}
+              </span>
             ))}
           </div>
 
-          {notion.state !== "closed" && (
-            <div className="mt-3 flex gap-2">
-              <input
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && handleSend()}
-                placeholder="Say something…"
-                className="flex-1 rounded-lg border border-neutral-300 px-3 py-2 text-sm"
-              />
-              <button onClick={handleSend} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white">
-                Send
+          <div className="mt-3 flex gap-1 overflow-x-auto">
+            {TABS.map((item) => (
+              <button key={item.id} onClick={() => setTab(item.id)} className={`whitespace-nowrap rounded-full px-3 py-1 text-sm font-semibold ${tab === item.id ? "bg-blue-600 text-white" : "bg-neutral-100 text-neutral-600"}`}>
+                {item.label}
               </button>
+            ))}
+          </div>
+
+          {tab === "chat" ? (
+            <>
+              <div className="mt-3 min-h-44 flex-1 space-y-2 rounded-xl bg-neutral-50 p-3">
+                {messages.length === 0 && <p className="text-sm text-neutral-400">No messages yet.</p>}
+                {messages.map((message) => <div key={message._id} className="text-sm"><span className="font-semibold">{message.user?.name ?? "someone"}: </span>{message.body}</div>)}
+              </div>
+              {notion.state !== "closed" && <div className="mt-3 flex gap-2"><input value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => event.key === "Enter" && handleSend()} placeholder="Say something…" className="min-w-0 flex-1 rounded-lg border border-neutral-300 px-3 py-2 text-sm" /><button onClick={handleSend} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white">Send</button></div>}
+            </>
+          ) : (
+            <div className="mt-3 flex-1 overflow-y-auto pb-2">
+              {tab === "vote" && <VotingPanel notionId={notionId} userId={currentUserId} />}
+              {tab === "schedule" && <SchedulingPanel notionId={notionId} userId={currentUserId} />}
+              {tab === "split" && <BillSplitPanel notionId={notionId} userId={currentUserId} />}
+              {tab === "gear" && <EquipmentList notionId={notionId} userId={currentUserId} />}
+              {tab === "trip" && <TripPlanner notionId={notionId} userId={currentUserId} />}
             </div>
           )}
-        </>
-      )}
 
-      {tab !== "chat" && (
-        <div className="mt-3 flex-1 space-y-3 overflow-y-auto pb-2">
-          {tab === "vote" && <VotingPanel notionId={notionId} userId={userId} />}
-          {tab === "schedule" && <SchedulingPanel notionId={notionId} userId={userId} />}
-          {tab === "split" && <BillSplitPanel notionId={notionId} userId={userId} />}
-          {tab === "gear" && <EquipmentList notionId={notionId} userId={userId} />}
-          {tab === "trip" && <TripPlanner notionId={notionId} userId={userId} />}
-        </div>
-      )}
-
-      {isOwner && notion.state !== "closed" && (
-        <button onClick={handleClose} className="mt-2 w-full rounded-lg border border-red-300 py-2 text-sm font-semibold text-red-600">
-          Close this Notion
-        </button>
+          {isOwner && notion.state !== "closed" && <button onClick={handleClose} className="mt-3 w-full rounded-lg border border-red-300 py-2 text-sm font-semibold text-red-600">Close this Notion</button>}
+        </aside>
       )}
     </main>
   );
