@@ -13,8 +13,11 @@
 .env.local
 .env*.local
 
-# convex
-/convex/_generated
+# convex/_generated is intentionally committed (not gitignored) — see
+# plan.md's worktree-agent note: every `git worktree` checkout needs working
+# Convex types without re-running `npx convex dev` (which needs a login).
+# Regenerate with `npx convex dev` after schema/function changes and commit
+# the diff.
 
 # misc
 .DS_Store

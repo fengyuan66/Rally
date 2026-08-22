@@ -55,4 +55,62 @@ export default defineSchema({
     body: v.string(),
     createdAt: v.number(),
   }).index("by_notion", ["notionId"]),
+
+  // Below: tables for M4 group tools and the M2 AI trip planner. Pre-added
+  // so parallel worktree agents (see plan.md) don't all edit this file —
+  // each owns one table and its own convex/*.ts module.
+
+  votes: defineTable({
+    notionId: v.id("notions"),
+    question: v.string(),
+    options: v.array(v.string()),
+    createdBy: v.id("users"),
+    createdAt: v.number(),
+  }).index("by_notion", ["notionId"]),
+
+  voteBallots: defineTable({
+    voteId: v.id("votes"),
+    userId: v.id("users"),
+    optionIndex: v.number(),
+  })
+    .index("by_vote", ["voteId"])
+    .index("by_vote_and_user", ["voteId", "userId"]),
+
+  scheduleSlots: defineTable({
+    notionId: v.id("notions"),
+    label: v.string(),
+    startTime: v.number(),
+    proposedBy: v.id("users"),
+    createdAt: v.number(),
+  }).index("by_notion", ["notionId"]),
+
+  schedulePicks: defineTable({
+    slotId: v.id("scheduleSlots"),
+    userId: v.id("users"),
+  })
+    .index("by_slot", ["slotId"])
+    .index("by_slot_and_user", ["slotId", "userId"]),
+
+  expenses: defineTable({
+    notionId: v.id("notions"),
+    paidBy: v.id("users"),
+    description: v.string(),
+    amountCents: v.number(),
+    createdAt: v.number(),
+  }).index("by_notion", ["notionId"]),
+
+  equipmentItems: defineTable({
+    notionId: v.id("notions"),
+    label: v.string(),
+    addedBy: v.id("users"),
+    checkedBy: v.optional(v.id("users")),
+  }).index("by_notion", ["notionId"]),
+
+  tripItems: defineTable({
+    notionId: v.id("notions"),
+    order: v.number(),
+    label: v.string(),
+    timeLabel: v.string(),
+    addedBy: v.id("users"),
+  }).index("by_notion", ["notionId"]),
 });
