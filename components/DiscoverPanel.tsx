@@ -10,12 +10,10 @@ import { MOODS, MoodId } from "@/lib/moods";
 interface DiscoverPanelProps {
   userId: Id<"users">;
   location: { lat: number; lng: number } | null;
-  radiusMeters?: number;
+  radiusMeters: number;
 }
 
-const DEFAULT_RADIUS_METERS = 3000;
-
-export function DiscoverPanel({ userId, location, radiusMeters = DEFAULT_RADIUS_METERS }: DiscoverPanelProps) {
+export function DiscoverPanel({ userId, location, radiusMeters }: DiscoverPanelProps) {
   const router = useRouter();
   const join = useMutation(api.notions.join);
 

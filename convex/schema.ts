@@ -40,6 +40,40 @@ export default defineSchema({
     createdAt: v.number(),
   }).index("by_state", ["state"]),
 
+  // Real-world POIs pulled from OpenStreetMap (see lib/places.ts for the
+  // provider rationale). This is a cache of somebody else's data, not a
+  // source of truth: rows are upserted by sourceId and re-fetched after
+  // PLACE_CACHE_TTL_MS.
+  places: defineTable({
+    source: v.literal("osm"),
+    // "node/12345" — OSM ids are only unique per element type.
+    sourceId: v.string(),
+    name: v.string(),
+    category: v.string(),
+    lat: v.number(),
+    lng: v.number(),
+    address: v.optional(v.string()),
+    website: v.optional(v.string()),
+    openingHours: v.optional(v.string()),
+    refreshedAt: v.number(),
+  })
+    .index("by_source_and_source_id", ["source", "sourceId"])
+    // Latitude range scan + in-memory longitude/haversine filter, matching
+    // the bounding-box approach `statuses.nearby` uses.
+    .index("by_lat", ["lat"])
+    .index("by_category", ["category"]),
+
+  // One row per region we have already asked the provider about, so a busy
+  // map doesn't hammer the free Overpass endpoint.
+  placeFetches: defineTable({
+    cellKey: v.string(),
+    lat: v.number(),
+    lng: v.number(),
+    radiusMeters: v.number(),
+    placeCount: v.number(),
+    fetchedAt: v.number(),
+  }).index("by_cell_key", ["cellKey"]),
+
   members: defineTable({
     notionId: v.id("notions"),
     userId: v.id("users"),

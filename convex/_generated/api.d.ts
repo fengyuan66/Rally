@@ -14,6 +14,7 @@ import type * as expenses from "../expenses.js";
 import type * as geo from "../geo.js";
 import type * as messages from "../messages.js";
 import type * as notions from "../notions.js";
+import type * as places from "../places.js";
 import type * as schedule from "../schedule.js";
 import type * as seed from "../seed.js";
 import type * as statuses from "../statuses.js";
@@ -35,6 +36,7 @@ declare const fullApi: ApiFromModules<{
   geo: typeof geo;
   messages: typeof messages;
   notions: typeof notions;
+  places: typeof places;
   schedule: typeof schedule;
   seed: typeof seed;
   statuses: typeof statuses;

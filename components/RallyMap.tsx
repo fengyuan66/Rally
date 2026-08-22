@@ -3,11 +3,12 @@
 import { useEffect, useRef } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+import { PLACE_CATEGORY_COLORS, PLACE_FALLBACK_COLOR, categoryById } from "@/lib/places";
 
-// Northwestern / downtown Evanston — used when geolocation is denied or
+// Downtown Victoria, BC — used when geolocation is denied or
 // unavailable, so the map always has something to show. Keep in sync with
 // convex/venues.ts.
-export const FALLBACK_CENTER = { lat: 42.0565, lng: -87.6753 };
+export const FALLBACK_CENTER = { lat: 48.4284, lng: -123.3656 };
 
 export interface StatusPin {
   id: string;
@@ -25,6 +26,19 @@ export interface NotionPin {
   type: "public" | "private" | "business";
 }
 
+// A real-world venue from the OpenStreetMap cache (convex/places.ts).
+export interface PlacePin {
+  id: string;
+  lat: number;
+  lng: number;
+  name: string;
+  category: string;
+  address?: string;
+  openingHours?: string;
+  website?: string;
+  distanceMeters: number;
+}
+
 const NOTION_COLOR: Record<NotionPin["type"], string> = {
   public: "#16a34a",
   private: "#7c3aed",
@@ -38,6 +52,18 @@ const UNCLUSTERED_LAYER_ID = "status-unclustered-point";
 const RADIUS_SOURCE_ID = "radius-circle";
 const RADIUS_FILL_LAYER_ID = "radius-circle-fill";
 const RADIUS_OUTLINE_LAYER_ID = "radius-circle-outline";
+// MapLibre types `match` as a fixed-shape tuple, which a spread of the
+// category/color pairs can't satisfy — build it once and assert the shape.
+const PLACE_COLOR_EXPRESSION = [
+  "match",
+  ["get", "category"],
+  ...Object.entries(PLACE_CATEGORY_COLORS).flat(),
+  PLACE_FALLBACK_COLOR,
+] as unknown as maplibregl.ExpressionSpecification;
+
+const PLACES_SOURCE_ID = "places";
+const PLACES_DOT_LAYER_ID = "place-dots";
+const PLACES_LABEL_LAYER_ID = "place-labels";
 const ROUTE_SOURCE_ID = "route-line";
 const ROUTE_LAYER_ID = "route-line-layer";
 
@@ -110,9 +136,86 @@ function formatEtaLabel(distanceM: number): string {
   return `${formatDistance(distanceM)} · ${minutes} min walk`;
 }
 
+function placesGeoJson(places: PlacePin[]) {
+  return {
+    type: "FeatureCollection" as const,
+    features: places.map((p) => ({
+      type: "Feature" as const,
+      properties: {
+        id: p.id,
+        name: p.name,
+        category: p.category,
+        address: p.address ?? "",
+        openingHours: p.openingHours ?? "",
+        website: p.website ?? "",
+        distanceMeters: p.distanceMeters,
+      },
+      geometry: { type: "Point" as const, coordinates: [p.lng, p.lat] },
+    })),
+  };
+}
+
+// OSM names, addresses and URLs are third-party strings: build the popup with
+// textContent and vet the link's protocol rather than interpolating any of it
+// into HTML.
+function placePopupElement(props: Record<string, unknown>): HTMLElement {
+  const str = (key: string) => (typeof props[key] === "string" ? (props[key] as string) : "");
+  const wrapper = document.createElement("div");
+  wrapper.className = "min-w-40 max-w-56 text-neutral-800";
+
+  const title = document.createElement("p");
+  title.className = "font-semibold";
+  title.textContent = str("name");
+  wrapper.append(title);
+
+  const category = categoryById(str("category"));
+  const distance = typeof props.distanceMeters === "number" ? props.distanceMeters : null;
+  const meta = document.createElement("p");
+  meta.className = "text-xs text-neutral-500";
+  meta.textContent = [
+    category ? `${category.emoji} ${category.label}` : str("category"),
+    distance === null ? "" : formatEtaLabel(distance),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  wrapper.append(meta);
+
+  for (const [key, className] of [
+    ["address", "mt-1 text-xs text-neutral-600"],
+    ["openingHours", "mt-1 text-xs text-neutral-500"],
+  ] as const) {
+    const value = str(key);
+    if (!value) continue;
+    const line = document.createElement("p");
+    line.className = className;
+    line.textContent = value;
+    wrapper.append(line);
+  }
+
+  const website = str("website");
+  if (/^https?:\/\//i.test(website)) {
+    const link = document.createElement("a");
+    link.className = "mt-1 block text-xs font-medium text-blue-700 underline";
+    link.href = website;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = "Website";
+    wrapper.append(link);
+  }
+
+  const credit = document.createElement("p");
+  credit.className = "mt-2 text-[10px] text-neutral-400";
+  credit.textContent = "© OpenStreetMap contributors";
+  wrapper.append(credit);
+
+  return wrapper;
+}
+
 interface RallyMapProps {
   statuses: StatusPin[];
   notions: NotionPin[];
+  /** Real venues from the OSM cache, drawn as a dot layer under the pins. */
+  places?: PlacePin[];
   onLocate: (lat: number, lng: number) => void;
   onNotionClick?: (id: string) => void;
   /** Radius (meters) of the draggable radius-selector circle around "you are here". Omit/undefined to hide it. */
@@ -126,6 +229,7 @@ interface RallyMapProps {
 export default function RallyMap({
   statuses,
   notions,
+  places,
   onLocate,
   onNotionClick,
   radiusMeters,
@@ -147,6 +251,9 @@ export default function RallyMap({
   onRadiusChangeRef.current = onRadiusChange;
   const statusesRef = useRef(statuses);
   statusesRef.current = statuses;
+  const placesRef = useRef(places);
+  placesRef.current = places;
+  const placePopupRef = useRef<maplibregl.Popup | null>(null);
   const radiusMetersRef = useRef(radiusMeters);
   radiusMetersRef.current = radiusMeters;
   const selectedNotionRef = useRef(selectedNotion);
@@ -155,6 +262,10 @@ export default function RallyMap({
   // Renders the radius circle (and its drag handle) around `center` at `meters`.
   // Called on init, on you-marker moves, and whenever radiusMeters changes.
   const renderRadiusCircle = (map: maplibregl.Map, center: { lat: number; lng: number } | null, meters: number | undefined) => {
+    // A ResizeObserver and geolocation can both fire before MapLibre has
+    // installed the style sources. In that interval getSource throws instead
+    // of returning undefined, so wait for the style-load handler below.
+    if (!map.isStyleLoaded()) return;
     const source = map.getSource(RADIUS_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
     if (!source) return;
 
@@ -202,6 +313,7 @@ export default function RallyMap({
 
   // Renders the straight route line + ETA label from `center` to `notion`.
   const renderRoute = (map: maplibregl.Map, center: { lat: number; lng: number } | null, notion: NotionPin | null | undefined) => {
+    if (!map.isStyleLoaded()) return;
     const source = map.getSource(ROUTE_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
     if (!source) return;
 
@@ -267,17 +379,24 @@ export default function RallyMap({
     });
     map.addControl(new maplibregl.NavigationControl(), "top-right");
     mapRef.current = map;
+    // The Notion room lets its sidebar grow and shrink. Keep MapLibre's
+    // canvas aligned with the remaining map pane whenever that happens.
+    const resizeObserver = new ResizeObserver(() => map.resize());
+    resizeObserver.observe(containerRef.current);
 
-    // Draggable, so a click-drag (or a map click, wired below) can override
-    // an inaccurate or IP-based geolocation fix for testing — see plan.md M1
-    // verification. Real device GPS still drives the initial placement.
+    // Draggable, so Ctrl+click (wired below) can override an inaccurate or
+    // IP-based geolocation fix for testing. Real device GPS still drives the
+    // initial placement.
     const placeYouMarker = (lat: number, lng: number) => {
       youLocationRef.current = { lat, lng };
       if (youMarkerRef.current) {
         youMarkerRef.current.setLngLat([lng, lat]);
       } else {
         const el = document.createElement("div");
-        el.className = "h-4 w-4 rounded-full border-2 border-white bg-blue-600 shadow cursor-grab";
+        // A diamond is intentionally distinct from the circular Notion,
+        // presence, and venue dots around it.
+        el.className = "h-5 w-5 rotate-45 rounded-sm border-2 border-white bg-blue-600 shadow cursor-grab";
+        el.setAttribute("aria-label", "Your location");
         const marker = new maplibregl.Marker({ element: el, draggable: true }).setLngLat([lng, lat]).addTo(map);
         marker.on("dragend", () => {
           const pos = marker.getLngLat();
@@ -297,11 +416,64 @@ export default function RallyMap({
     };
 
     map.on("click", (e) => {
+      if (!e.originalEvent.ctrlKey) return;
       placeYouMarker(e.lngLat.lat, e.lngLat.lng);
       onLocateRef.current(e.lngLat.lat, e.lngLat.lng);
     });
 
     map.on("load", () => {
+      // Real venues, added first so they sit under presence and Notion pins.
+      // Unclustered: they are the map's context layer, and clustering them
+      // would compete with the presence clusters above.
+      map.addSource(PLACES_SOURCE_ID, {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+      });
+      map.addLayer({
+        id: PLACES_DOT_LAYER_ID,
+        type: "circle",
+        source: PLACES_SOURCE_ID,
+        paint: {
+          "circle-color": PLACE_COLOR_EXPRESSION,
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 2.5, 14, 4, 17, 7],
+          "circle-opacity": 0.9,
+          "circle-stroke-width": 1,
+          "circle-stroke-color": "#ffffff",
+        },
+      });
+      // The keyless fallback style ships no `glyphs`, and a text layer without
+      // them is a style error — dots only in that case.
+      if (map.getStyle().glyphs) {
+        map.addLayer({
+          id: PLACES_LABEL_LAYER_ID,
+          type: "symbol",
+          source: PLACES_SOURCE_ID,
+          // Names only once the map is zoomed in enough for them not to pile up.
+          minzoom: 15,
+          layout: {
+            "text-field": ["get", "name"],
+            "text-size": 11,
+            "text-offset": [0, 1.1],
+            "text-anchor": "top",
+            "text-optional": true,
+            "text-allow-overlap": false,
+          },
+          paint: { "text-color": "#404040", "text-halo-color": "#ffffff", "text-halo-width": 1.2 },
+        });
+      }
+
+      map.on("click", PLACES_DOT_LAYER_ID, (e) => {
+        const feature = e.features?.[0];
+        if (!feature || feature.geometry.type !== "Point") return;
+        placePopupRef.current?.remove();
+        placePopupRef.current = new maplibregl.Popup({ offset: 10, closeButton: false })
+          .setLngLat(feature.geometry.coordinates as [number, number])
+          .setDOMContent(placePopupElement(feature.properties ?? {}))
+          .addTo(map);
+      });
+      map.on("mouseenter", PLACES_DOT_LAYER_ID, () => (map.getCanvas().style.cursor = "pointer"));
+      map.on("mouseleave", PLACES_DOT_LAYER_ID, () => (map.getCanvas().style.cursor = ""));
+
       // Clustered presence layer for `statuses`.
       map.addSource(STATUSES_SOURCE_ID, {
         type: "geojson",
@@ -404,6 +576,8 @@ export default function RallyMap({
           geometry: { type: "Point" as const, coordinates: [s.lng, s.lat] },
         })),
       });
+      const placesSource = map.getSource(PLACES_SOURCE_ID) as maplibregl.GeoJSONSource;
+      placesSource.setData(placesGeoJson(placesRef.current ?? []));
       renderRadiusCircle(map, youLocationRef.current, radiusMetersRef.current);
       renderRoute(map, youLocationRef.current, selectedNotionRef.current);
     });
@@ -429,6 +603,9 @@ export default function RallyMap({
 
     return () => {
       mapLoadedRef.current = false;
+      placePopupRef.current?.remove();
+      placePopupRef.current = null;
+      resizeObserver.disconnect();
       map.remove();
       mapRef.current = null;
     };
@@ -449,6 +626,19 @@ export default function RallyMap({
       })),
     });
   }, [statuses]);
+
+  // Place dots — the OSM venue layer.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapLoadedRef.current) return;
+    const source = map.getSource(PLACES_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+    source?.setData(placesGeoJson(places ?? []));
+    // A popup left open over a dot that just disappeared would be a lie.
+    if ((places ?? []).length === 0) {
+      placePopupRef.current?.remove();
+      placePopupRef.current = null;
+    }
+  }, [places]);
 
   // Notion pins, colored by type.
   useEffect(() => {

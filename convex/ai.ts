@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { api, internal } from "./_generated/api";
 import { Id } from "./_generated/dataModel";
 import { VENUES } from "./venues";
+import { MAX_OVERPASS_RADIUS_METERS } from "../lib/places";
 
 // deepseek-ai/DeepSeek-R1 (GMI's documented example id) 404s on this
 // account's serverless endpoint. gemini-3.5-flash-lite is fast, cheap, and
@@ -47,7 +48,9 @@ export const buildNotion = action({
     });
 
     if (candidates.length === 0) {
-      throw new Error("No one else is active nearby right now. Try a wider radius.");
+      throw new Error(
+        `No one else is active within ${(args.radiusMeters / 1000).toFixed(1)} km. Expand the search radius and try again.`,
+      );
     }
 
     const candidateLines = candidates
@@ -55,7 +58,36 @@ export const buildNotion = action({
       .map((c) => `- id=${c.user!._id} name=${c.user!.name} mood=${c.status.mood} blurb=${c.user!.blurb || "(none)"}`)
       .join("\n");
 
-    const venueLines = VENUES.map((v) => `- ${v.name} (lat=${v.lat}, lng=${v.lng})`).join("\n");
+    // Real OSM places around the requester, mood-filtered. Filling the
+    // cache is best-effort: if Overpass is down or rate-limiting we still
+    // plan, just against whatever is cached (or the fixture venues).
+    const placeRadius = Math.min(args.radiusMeters, MAX_OVERPASS_RADIUS_METERS);
+    try {
+      await ctx.runAction(api.places.ensureNearby, {
+        lat: args.lat,
+        lng: args.lng,
+        radiusMeters: placeRadius,
+      });
+    } catch (error) {
+      console.warn("Place refresh failed, planning from cache:", error);
+    }
+
+    const places = await ctx.runQuery(api.places.nearby, {
+      lat: args.lat,
+      lng: args.lng,
+      radiusMeters: placeRadius,
+      mood: args.mood,
+      limit: 15,
+    });
+
+    const venueLines = (
+      places.length > 0
+        ? places.map(
+            (p) =>
+              `- ${p.name} [${p.category}${p.address ? `, ${p.address}` : ""}] (lat=${p.lat}, lng=${p.lng}, ${p.distanceMeters} m away)`,
+          )
+        : VENUES.map((v) => `- ${v.name} (lat=${v.lat}, lng=${v.lng})`)
+    ).join("\n");
 
     const prompt = `You are Rally's Notion builder. A Notion is a real-time group activity: a small group of people, a place, and a plan.
 
@@ -65,18 +97,18 @@ Current time: ${new Date().toISOString()}.
 Nearby active users to choose from (pick 2-5 who best fit the mood):
 ${candidateLines}
 
-Nearby venues to choose from (pick exactly one):
+Real nearby places to choose from (pick exactly one; copy its name and coordinates verbatim):
 ${venueLines}
 
 Reply with ONLY a JSON object, no other text, matching exactly this shape:
 {
   "title": "short punchy plan name, e.g. 'Midnight Dumpling Run'",
   "blurb": "one sentence describing the plan",
-  "placeName": "one of the venue names above, verbatim",
-  "lat": <that venue's lat>,
-  "lng": <that venue's lng>,
+  "placeName": "one of the place names above, verbatim",
+  "lat": <that place's lat>,
+  "lng": <that place's lng>,
   "leaveInMinutes": <integer 5-20>,
-  "walkMinutes": <integer 1-15>,
+  "walkMinutes": <integer 1-15, about the metres away above divided by 80>,
   "invitedUserIds": ["<one or more of the user ids above>"]
 }`;
 
@@ -122,6 +154,17 @@ Reply with ONLY a JSON object, no other text, matching exactly this shape:
 
     if (!plan.title || !plan.placeName || typeof plan.lat !== "number" || typeof plan.lng !== "number") {
       throw new Error(`GMI Cloud returned an incomplete plan: ${content}`);
+    }
+
+    // Same distrust as the ids below: the model is allowed to pick a place,
+    // not to invent its coordinates. Snap back to the real ones by name.
+    const chosen = places.find(
+      (p) => p.name.toLowerCase() === plan.placeName!.toLowerCase(),
+    );
+    if (chosen) {
+      plan.lat = chosen.lat;
+      plan.lng = chosen.lng;
+      plan.placeName = chosen.name;
     }
 
     // Never trust hallucinated ids: only invite users we actually offered.
