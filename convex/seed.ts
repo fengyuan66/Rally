@@ -1,53 +1,130 @@
 import { internalMutation } from "./_generated/server";
+import { v } from "convex/values";
+import { Id } from "./_generated/dataModel";
 import { MOODS } from "../lib/moods";
 import { VENUES } from "./venues";
 
-const NAMES = ["Maya", "Ethan", "Leo", "Sofia", "Priya", "Jonah", "Ava", "Marcus"];
-const BLURBS = [
-  "third-year, always down for food",
-  "night owl, plays pickup basketball",
-  "into board games and chaos",
-  "studying for finals but needs a break",
-  "new to Evanston, exploring",
-  "here for literally anything",
-  "loves a good walk",
-  "will try anything once",
-];
+const DEMO_USERS = [
+  { key: "maya", name: "Maya", blurb: "third-year, always down for food" },
+  { key: "ethan", name: "Ethan", blurb: "night owl, plays pickup basketball" },
+  { key: "leo", name: "Leo", blurb: "into board games and chaos" },
+  { key: "sofia", name: "Sofia", blurb: "studying for finals but needs a break" },
+  { key: "priya", name: "Priya", blurb: "new to Victoria, exploring" },
+  { key: "jonah", name: "Jonah", blurb: "here for literally anything" },
+  { key: "ava", name: "Ava", blurb: "loves a good walk" },
+  { key: "marcus", name: "Marcus", blurb: "will try anything once" },
+] as const;
 
-// Populates ~8 fake nearby users with active statuses around the seed
-// venues, so the AI Notion builder has something to assemble on a fresh
-// database. Run once from the Convex dashboard after `npx convex dev`.
-export const seedNearby = internalMutation({
+const DEMO_NOTIONS = [
+  {
+    key: "harbour-wander",
+    title: "Harbour coffee & a wander",
+    blurb: "A low-key walk with a warm drink and good conversation.",
+    mood: "chill",
+    venueIndex: 0,
+    ownerKey: "maya",
+  },
+  {
+    key: "market-snack-run",
+    title: "Market Square snack run",
+    blurb: "Trying something new, then deciding where the afternoon goes.",
+    mood: "food",
+    venueIndex: 1,
+    ownerKey: "leo",
+  },
+  {
+    key: "beacon-hill-reset",
+    title: "Beacon Hill reset",
+    blurb: "Fresh air, a short loop, and a proper study break.",
+    mood: "outdoors",
+    venueIndex: 2,
+    ownerKey: "sofia",
+  },
+] as const;
+
+// Idempotent, Victoria-local demo data. Run with:
+// npx convex run seed:seedVictoria '{}' --push
+export const seedVictoria = internalMutation({
   args: {},
+  returns: v.object({ users: v.number(), notions: v.number() }),
   handler: async (ctx) => {
-    const created: string[] = [];
+    const now = Date.now();
+    const users = new Map<string, Id<"users">>();
 
-    for (let i = 0; i < NAMES.length; i++) {
-      const venue = VENUES[i % VENUES.length];
-      const mood = MOODS[i % MOODS.length];
-
-      const userId = await ctx.db.insert("users", {
-        name: NAMES[i],
-        blurb: BLURBS[i],
-        avatarSeed: NAMES[i].toLowerCase(),
+    for (let i = 0; i < DEMO_USERS.length; i++) {
+      const demo = DEMO_USERS[i];
+      const existing = await ctx.db
+        .query("users")
+        .withIndex("by_demo_key", (q) => q.eq("demoKey", demo.key))
+        .unique();
+      const user = {
+        name: demo.name,
+        blurb: demo.blurb,
+        avatarSeed: `demo-victoria-${demo.key}`,
         idVerified: false,
-      });
+        demoKey: demo.key,
+      };
+      const userId = existing ? existing._id : await ctx.db.insert("users", user);
+      if (existing) await ctx.db.patch(userId, user);
+      users.set(demo.key, userId);
 
-      await ctx.db.insert("statuses", {
+      const venue = VENUES[i % VENUES.length];
+      const existingStatus = await ctx.db
+        .query("statuses")
+        .withIndex("by_user", (q) => q.eq("userId", userId))
+        .unique();
+      const status = {
         userId,
-        mood: mood.id,
+        mood: MOODS[i % MOODS.length].id,
         freeText: "",
-        // Jitter a little around the venue so points don't stack exactly.
-        lat: venue.lat + (Math.random() - 0.5) * 0.004,
-        lng: venue.lng + (Math.random() - 0.5) * 0.004,
-        radiusMeters: 2000,
-        lastSeenAt: Date.now(),
+        lat: venue.lat + ((i % 3) - 1) * 0.001,
+        lng: venue.lng + ((i % 2) - 0.5) * 0.001,
+        radiusMeters: 5_000,
+        lastSeenAt: now,
         active: true,
-      });
-
-      created.push(NAMES[i]);
+        isDemo: true,
+      };
+      if (existingStatus) await ctx.db.patch(existingStatus._id, status);
+      else await ctx.db.insert("statuses", status);
     }
 
-    return created;
+    for (const demo of DEMO_NOTIONS) {
+      const venue = VENUES[demo.venueIndex];
+      const ownerId = users.get(demo.ownerKey);
+      if (!ownerId) throw new Error(`Missing demo owner: ${demo.ownerKey}`);
+
+      const existing = await ctx.db
+        .query("notions")
+        .withIndex("by_demo_key", (q) => q.eq("demoKey", demo.key))
+        .unique();
+      const notion = {
+        title: demo.title,
+        blurb: demo.blurb,
+        mood: demo.mood,
+        placeName: venue.name,
+        lat: venue.lat,
+        lng: venue.lng,
+        leaveInMinutes: 15,
+        walkMinutes: 8,
+        type: "public" as const,
+        origin: "user" as const,
+        state: "open" as const,
+        createdBy: ownerId,
+        createdAt: now,
+        demoKey: demo.key,
+      };
+      const notionId = existing ? existing._id : await ctx.db.insert("notions", notion);
+      if (existing) await ctx.db.patch(notionId, notion);
+
+      const ownerMembership = await ctx.db
+        .query("members")
+        .withIndex("by_notion_and_user", (q) => q.eq("notionId", notionId).eq("userId", ownerId))
+        .unique();
+      if (!ownerMembership) {
+        await ctx.db.insert("members", { notionId, userId: ownerId, role: "owner", joinedAt: now });
+      }
+    }
+
+    return { users: DEMO_USERS.length, notions: DEMO_NOTIONS.length };
   },
 });

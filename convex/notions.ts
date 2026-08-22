@@ -117,8 +117,7 @@ export const join = mutation({
   handler: async (ctx, { notionId, userId }) => {
     const existing = await ctx.db
       .query("members")
-      .withIndex("by_notion", (q) => q.eq("notionId", notionId))
-      .filter((q) => q.eq(q.field("userId"), userId))
+      .withIndex("by_notion_and_user", (q) => q.eq("notionId", notionId).eq("userId", userId))
       .unique();
     if (existing) return existing._id;
 

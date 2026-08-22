@@ -7,7 +7,8 @@ export default defineSchema({
     blurb: v.string(),
     avatarSeed: v.string(),
     idVerified: v.boolean(),
-  }),
+    demoKey: v.optional(v.string()),
+  }).index("by_demo_key", ["demoKey"]),
 
   // The "real-time market for human availability" from Daydream.md —
   // one active row per user who currently wants to do something.
@@ -20,6 +21,7 @@ export default defineSchema({
     radiusMeters: v.number(),
     lastSeenAt: v.number(),
     active: v.boolean(),
+    isDemo: v.optional(v.boolean()),
   })
     .index("by_active", ["active"])
     .index("by_user", ["userId"]),
@@ -38,7 +40,10 @@ export default defineSchema({
     state: v.union(v.literal("open"), v.literal("active"), v.literal("closed")),
     createdBy: v.id("users"),
     createdAt: v.number(),
-  }).index("by_state", ["state"]),
+    demoKey: v.optional(v.string()),
+  })
+    .index("by_state", ["state"])
+    .index("by_demo_key", ["demoKey"]),
 
   // Real-world POIs pulled from OpenStreetMap (see lib/places.ts for the
   // provider rationale). This is a cache of somebody else's data, not a
@@ -81,7 +86,8 @@ export default defineSchema({
     joinedAt: v.number(),
   })
     .index("by_notion", ["notionId"])
-    .index("by_user", ["userId"]),
+    .index("by_user", ["userId"])
+    .index("by_notion_and_user", ["notionId", "userId"]),
 
   messages: defineTable({
     notionId: v.id("notions"),
