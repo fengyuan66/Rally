@@ -6,7 +6,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
-import { useDevUser } from "@/lib/devUser";
+import { useCurrentUser } from "@/lib/currentUser";
 import { moodById } from "@/lib/moods";
 import { VotingPanel } from "@/components/VotingPanel";
 import { SchedulingPanel } from "@/components/SchedulingPanel";
@@ -31,7 +31,7 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
   const { id } = use(params);
   const notionId = id as Id<"notions">;
   const router = useRouter();
-  const { userId } = useDevUser();
+  const { userId } = useCurrentUser();
   const [location, setLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(390);

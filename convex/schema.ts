@@ -6,7 +6,27 @@ export default defineSchema({
     name: v.string(),
     blurb: v.string(),
     avatarSeed: v.string(),
+    // Denormalized gate flag: true only while `idCheck.status === "verified"`.
+    // convex/notions.ts reads this to gate Public Notions (plan.md 3.5).
     idVerified: v.boolean(),
+    // The ID check itself. Absent until the user starts one. Holds the
+    // provider's decision and its opaque reference only -- never the document
+    // fields the user typed in. See convex/idCheckProvider.ts.
+    idCheck: v.optional(
+      v.object({
+        status: v.union(v.literal("pending"), v.literal("verified"), v.literal("rejected")),
+        provider: v.string(),
+        reference: v.string(),
+        documentType: v.union(
+          v.literal("passport"),
+          v.literal("drivers_license"),
+          v.literal("national_id"),
+        ),
+        submittedAt: v.number(),
+        decidedAt: v.optional(v.number()),
+        rejectionReason: v.optional(v.string()),
+      }),
+    ),
     demoKey: v.optional(v.string()),
   }).index("by_demo_key", ["demoKey"]),
 

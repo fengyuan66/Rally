@@ -5,9 +5,10 @@ import { useEffect, useRef, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
 import { api } from "@/convex/_generated/api";
-import { useDevUser } from "@/lib/devUser";
+import { useCurrentUser } from "@/lib/currentUser";
 import { DownForSomething } from "@/components/DownForSomething";
 import { DiscoverPanel } from "@/components/DiscoverPanel";
+import { CreateNotionPanel } from "@/components/CreateNotionPanel";
 import { ProfileEditor } from "@/components/ProfileEditor";
 import { NotionCard } from "@/components/NotionCard";
 import { Id } from "@/convex/_generated/dataModel";
@@ -33,10 +34,10 @@ const RallyMap = dynamic(() => import("@/components/RallyMap"), { ssr: false });
 
 export default function Home() {
   const router = useRouter();
-  const { userId } = useDevUser();
+  const { userId } = useCurrentUser();
   const [location, setLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [searchRadiusMeters, setSearchRadiusMeters] = useState(DEFAULT_SEARCH_RADIUS_METERS);
-  const [mode, setMode] = useState<"down" | "discover">("down");
+  const [mode, setMode] = useState<"down" | "discover" | "rally">("down");
   const [showProfile, setShowProfile] = useState(false);
   const [showPlaces, setShowPlaces] = useState(true);
   const [selectedNotionId, setSelectedNotionId] = useState<Id<"notions"> | null>(null);
@@ -251,6 +252,14 @@ export default function Home() {
               >
                 Discover
               </button>
+              <button
+                onClick={() => setMode("rally")}
+                className={`flex-1 py-1.5 text-sm font-semibold ${
+                  mode === "rally" ? "bg-blue-600 text-white" : "text-neutral-600"
+                }`}
+              >
+                Rally
+              </button>
             </div>
           )}
           {userId && mode === "down" && (
@@ -258,6 +267,9 @@ export default function Home() {
           )}
           {userId && mode === "discover" && (
             <DiscoverPanel userId={userId} location={location} radiusMeters={searchRadiusMeters} />
+          )}
+          {userId && mode === "rally" && (
+            <CreateNotionPanel userId={userId} location={location} />
           )}
           {location && (
             <p className="pointer-events-none rounded-full bg-white/90 px-3 py-1 text-xs text-neutral-500 shadow">

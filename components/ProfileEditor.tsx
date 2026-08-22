@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
+import { IdCheckPanel } from "./IdCheckPanel";
 
 interface ProfileEditorProps {
   userId: Id<"users">;
@@ -78,6 +79,11 @@ export function ProfileEditor({ userId }: ProfileEditorProps) {
           >
             Edit
           </button>
+        </div>
+        {/* The ID check lives on the profile because that is where the gate in
+            the creation UI sends people (plan.md 3.5). */}
+        <div className="mt-3 border-t border-neutral-100 pt-3">
+          <IdCheckPanel userId={userId} />
         </div>
       </div>
     );

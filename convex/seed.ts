@@ -61,7 +61,10 @@ export const seedVictoria = internalMutation({
         name: demo.name,
         blurb: demo.blurb,
         avatarSeed: `demo-victoria-${demo.key}`,
-        idVerified: false,
+        // The demo data includes Public Notions, which plan.md 3.5 only lets
+        // ID-checked members own -- so the demo owners are checked. Real users
+        // still go through convex/idCheck.ts.
+        idVerified: true,
         demoKey: demo.key,
       };
       const userId = existing ? existing._id : await ctx.db.insert("users", user);

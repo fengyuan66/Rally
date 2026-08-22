@@ -2,6 +2,7 @@ import { internalMutation, mutation, query, MutationCtx } from "./_generated/ser
 import { v } from "convex/values";
 import { Id } from "./_generated/dataModel";
 import { haversineMeters } from "./geo";
+import { PUBLIC_NOTION_REQUIRES_ID_CHECK } from "../lib/idCheck";
 
 const createArgs = {
   title: v.string(),
@@ -17,6 +18,28 @@ const createArgs = {
   createdBy: v.id("users"),
   invitedUserIds: v.array(v.id("users")),
 };
+
+// plan.md 3.5, stated on the board without a question mark: a Public Notion is
+// open to a user only after an ID check. Enforced here, inside the shared
+// insert, so every path into the table -- the RALLY flow, the AI builder, any
+// future one -- goes through it. The UI's version of this rule is a courtesy;
+// this is the rule.
+//
+// IDENTITY SEAM: `createdBy` still arrives as an argument (lib/devUser.ts
+// convention), so a hand-rolled client could name a verified user it is not.
+// When Convex Auth lands, take the creator from `await getAuthUserId(ctx)`
+// instead of from args -- here and in convex/idCheck.ts, which carries the same
+// note -- and this gate becomes a real trust boundary without changing.
+async function assertMayCreateType(
+  ctx: MutationCtx,
+  type: "public" | "private" | "business",
+  createdBy: Id<"users">,
+) {
+  if (type !== "public") return;
+  const creator = await ctx.db.get(createdBy);
+  if (!creator) throw new Error("Unknown user");
+  if (!creator.idVerified) throw new Error(PUBLIC_NOTION_REQUIRES_ID_CHECK);
+}
 
 async function insertNotion(
   ctx: MutationCtx,
@@ -35,6 +58,8 @@ async function insertNotion(
     invitedUserIds: Id<"users">[];
   },
 ) {
+  await assertMayCreateType(ctx, args.type, args.createdBy);
+
   const notionId = await ctx.db.insert("notions", {
     title: args.title,
     blurb: args.blurb,
