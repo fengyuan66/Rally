@@ -111,6 +111,30 @@ export default defineSchema({
     createdAt: v.number(),
   }).index("by_notion", ["notionId"]),
 
+  // Accountability after the activity (plan.md section 3.5, M3). One row per
+  // (notion, reviewer, subject) triple: a review is always tied to one
+  // specific Notion, never a free-floating rating of a person. Every
+  // eligibility rule that guards a write lives in convex/reviews.ts.
+  reviews: defineTable({
+    notionId: v.id("notions"),
+    reviewerId: v.id("users"),
+    subjectId: v.id("users"),
+    // Integer 1-5. Validated in the mutation, not just by the client.
+    rating: v.number(),
+    comment: v.string(),
+    // Did the subject actually turn up? Feeds the no-show question in
+    // plan.md section 3.4 without needing location tracking.
+    showedUp: v.boolean(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_notion", ["notionId"])
+    .index("by_notion_and_reviewer", ["notionId", "reviewerId"])
+    // The uniqueness key: one review per reviewer per subject per Notion.
+    .index("by_notion_and_reviewer_and_subject", ["notionId", "reviewerId", "subjectId"])
+    // Drives the aggregate standing on the about-me profile.
+    .index("by_subject", ["subjectId"]),
+
   // Below: tables for M4 group tools and the M2 AI trip planner. Pre-added
   // so parallel worktree agents (see plan.md) don't all edit this file —
   // each owns one table and its own convex/*.ts module.

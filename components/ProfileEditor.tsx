@@ -5,6 +5,7 @@ import { useMutation } from "convex/react";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { api } from "@/convex/_generated/api";
 import { useCurrentUser } from "@/lib/currentUser";
+import { ReviewStanding } from "@/components/ReviewStanding";
 
 // Lets the signed-in user view and edit their own about-me profile
 // (plan.md section 2). It takes no userId: `api.users.me` reads the caller
@@ -68,6 +69,12 @@ export function ProfileEditor() {
           >
             Edit
           </button>
+        </div>
+        <div className="mt-3 border-t border-neutral-200 pt-3">
+          <p className="text-xs font-semibold uppercase tracking-wide text-neutral-400">Standing</p>
+          <div className="mt-1">
+            <ReviewStanding />
+          </div>
         </div>
         <p className="mt-2 truncate text-xs text-neutral-400">{user.email}</p>
         <button
