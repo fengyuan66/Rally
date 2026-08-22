@@ -1,0 +1,156 @@
+import { action } from "./_generated/server";
+import { v } from "convex/values";
+import { api, internal } from "./_generated/api";
+import { Id } from "./_generated/dataModel";
+import { VENUES } from "./venues";
+
+// deepseek-ai/DeepSeek-R1 (GMI's documented example id) 404s on this
+// account's serverless endpoint. gemini-3.5-flash-lite is fast, cheap, and
+// available — see the model list at `npx convex run debug:listGmiModels`
+// (removed after verifying this) if it ever needs swapping again.
+const MODEL = "google/gemini-3.5-flash-lite";
+const GMI_URL = "https://api.gmi-serving.com/v1/chat/completions";
+
+// Assembles a Notion (group + place + plan) from who's nearby right now.
+// This is the AI Notion builder from plan.md §2.
+export const buildNotion = action({
+  args: {
+    userId: v.id("users"),
+    mood: v.string(),
+    freeText: v.string(),
+    lat: v.number(),
+    lng: v.number(),
+    radiusMeters: v.number(),
+  },
+  returns: v.id("notions"),
+  // The explicit Promise<Id<"notions">> return annotation (not just
+  // `returns` above) breaks a self-referential type cycle: this handler
+  // reads `internal`, whose type is built from every module's exports —
+  // including this one's.
+  handler: async (ctx, args): Promise<Id<"notions">> => {
+    const apiKey = process.env.GMI_API_KEY;
+    if (!apiKey) {
+      throw new Error(
+        "GMI_API_KEY is not set on this Convex deployment. Run: npx convex env set GMI_API_KEY sk-...",
+      );
+    }
+
+    const me = await ctx.runQuery(api.users.get, { userId: args.userId });
+    if (!me) throw new Error("Unknown user");
+
+    const candidates = await ctx.runQuery(api.statuses.nearby, {
+      lat: args.lat,
+      lng: args.lng,
+      radiusMeters: args.radiusMeters,
+      excludeUserId: args.userId,
+      limit: 12,
+    });
+
+    if (candidates.length === 0) {
+      throw new Error("No one else is active nearby right now. Try a wider radius.");
+    }
+
+    const candidateLines = candidates
+      .filter((c) => c.user)
+      .map((c) => `- id=${c.user!._id} name=${c.user!.name} mood=${c.status.mood} blurb=${c.user!.blurb || "(none)"}`)
+      .join("\n");
+
+    const venueLines = VENUES.map((v) => `- ${v.name} (lat=${v.lat}, lng=${v.lng})`).join("\n");
+
+    const prompt = `You are Rally's Notion builder. A Notion is a real-time group activity: a small group of people, a place, and a plan.
+
+The requesting user wants: mood="${args.mood}", extra detail="${args.freeText || "(none)"}".
+Current time: ${new Date().toISOString()}.
+
+Nearby active users to choose from (pick 2-5 who best fit the mood):
+${candidateLines}
+
+Nearby venues to choose from (pick exactly one):
+${venueLines}
+
+Reply with ONLY a JSON object, no other text, matching exactly this shape:
+{
+  "title": "short punchy plan name, e.g. 'Midnight Dumpling Run'",
+  "blurb": "one sentence describing the plan",
+  "placeName": "one of the venue names above, verbatim",
+  "lat": <that venue's lat>,
+  "lng": <that venue's lng>,
+  "leaveInMinutes": <integer 5-20>,
+  "walkMinutes": <integer 1-15>,
+  "invitedUserIds": ["<one or more of the user ids above>"]
+}`;
+
+    const response = await fetch(GMI_URL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: MODEL,
+        messages: [{ role: "user", content: prompt }],
+        max_tokens: 800,
+        temperature: 0.8,
+        response_format: { type: "json_object" },
+      }),
+    });
+
+    if (!response.ok) {
+      const text = await response.text();
+      throw new Error(`GMI Cloud request failed (${response.status}): ${text}`);
+    }
+
+    const data = await response.json();
+    const content: string | undefined = data.choices?.[0]?.message?.content;
+    if (!content) throw new Error("GMI Cloud returned no content");
+
+    let plan: {
+      title?: string;
+      blurb?: string;
+      placeName?: string;
+      lat?: number;
+      lng?: number;
+      leaveInMinutes?: number;
+      walkMinutes?: number;
+      invitedUserIds?: string[];
+    };
+    try {
+      plan = JSON.parse(content);
+    } catch {
+      throw new Error(`GMI Cloud returned non-JSON content: ${content}`);
+    }
+
+    if (!plan.title || !plan.placeName || typeof plan.lat !== "number" || typeof plan.lng !== "number") {
+      throw new Error(`GMI Cloud returned an incomplete plan: ${content}`);
+    }
+
+    // Never trust hallucinated ids: only invite users we actually offered.
+    const validIds = new Set<string>(
+      candidates.map((c) => c.user?._id).filter((id): id is Id<"users"> => Boolean(id)),
+    );
+    const invitedUserIds = (plan.invitedUserIds ?? []).filter((id) =>
+      validIds.has(id),
+    ) as Id<"users">[];
+
+    if (invitedUserIds.length === 0) {
+      throw new Error(`GMI Cloud didn't invite anyone valid: ${content}`);
+    }
+
+    const notionId = await ctx.runMutation(internal.notions.createInternal, {
+      title: plan.title,
+      blurb: plan.blurb ?? "",
+      mood: args.mood,
+      placeName: plan.placeName,
+      lat: plan.lat,
+      lng: plan.lng,
+      leaveInMinutes: plan.leaveInMinutes ?? 10,
+      walkMinutes: plan.walkMinutes ?? 5,
+      type: "private",
+      origin: "ai",
+      createdBy: args.userId,
+      invitedUserIds,
+    });
+
+    return notionId;
+  },
+});

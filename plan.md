@@ -1,0 +1,222 @@
+# Rally — Feature Plan
+
+Source: [`Daydream.md`](Daydream.md) (the vision text) and [`ExcalidrawPlan.svg`](ExcalidrawPlan.svg) (the brainstorm board). This document is the main reference for development. Update it when a decision changes.
+
+**Method note.** This document follows Simplified Technical English (STE / ASD-STE100) rules for sentence length, active voice, and word choice. The official ASD-STE100 dictionary file was not available on this machine. The word choices in this document match known rulings and common risk patterns from the skill's reference file, not a full check of the official dictionary. For a full check of the words, get the free official standard at asd-ste100.org.
+
+**Terminology.** These terms repeat through the document. Each term has one meaning here, and the document uses the same term every time — it does not swap in a synonym.
+
+| Term | Meaning |
+|---|---|
+| Rally | The name of the app and the company. |
+| Notion | Rally's core unit: a group of people, a place, and a plan for one activity. |
+| AI | The part of the app that reads user status and builds a Notion. |
+| app | Rally's software program. The MVP is a web app; a phone app is a later phase. |
+| ID check | A check of a government document that proves who a person is. |
+
+---
+
+## 1. Vision (from Daydream.md)
+
+Rally is an AI system. Rally turns online activity into real, in-person activity.
+
+Other apps solve only part of this problem. Tinder matches two people. Discord hosts a group chat. Partiful sets up one event. Rally works a different way: a user tells Rally what the user wants to do right now, and Rally builds a Notion — a group, a place, and a plan, together, at once.
+
+**Example of CONNECT flow**
+
+1. The user opens the Rally app and switches "I'm down for something." mode to on
+2. The user picks a mood: 🍜 food, 🏀 active, 🎲 chaotic, 📚 productive, 🎉 surprise me, or any. User can also add specifications in their query that a reliable SLM can interpret.
+3. Rally checks for active users near the user's specified radius. Example count in the source text: 247 users.
+4. In under one minute, Rally builds a Notion. Example name: "Midnight Dumpling Run."
+5. The Notion shows the group (Maya, Ethan, Leo, Sofia), a 12-minute wait, and an 8-minute walk.
+6. The user selects JOIN. A room opens for this Notion only.
+7. The group does the activity.
+8. After the activity, the Notion room closes.
+
+**Example of DISCOVER flow**
+
+1. The user opens the Rally app and opens up the search / discover
+2. The user picks some filters: 🍜 food, 🏀 active, 🎲 chaotic, 📚 productive, 🎉 surprise me, or any. User can also add specifications in their query that a reliable SLM can interpret.
+3. Rally checks for Notions active in the user's specified radius.
+4. User can then choose to join the notion
+5. User joins the room of that notion, participates in relevant organizing activities if necessary, potentially given the privilege to use the tools
+6. The group does the activity.
+7. After the activity, the Notion room closes.
+
+**Example of RALLY flow**
+
+1. The user opens the Rally app and switches creates a Notion. If they are ID-verified, they can create public notions. Otherwise, they are restricted to private notions
+2. User adds info and detail regarding the specific notion
+3. User can invite their Rally friends or send invites via connected social media platforms to get friends to join. If the notion is public, they can expose their notion when ready
+4. Users can choose to join the notion
+5. Users can use the tools listed below (e.g., calendar for scheduling, collaborative itinerary search for planning what to do, budgeting tools, etc.)
+6. The group does the activity.
+7. After the activity, the Notion room closes.
+
+**The deeper idea, in STE:** Rally is not only an event app. Rally is a live market for people's free time. At any time, people want to do something. At the same time, other people near them want to do something too. These people do not meet, because it is difficult for people to plan together on short notice. Rally solves this: Rally turns a want into a real activity, without extra work from the user. In addition, it is an OS also allows friendgroups to better coordinate activities beyond making a new Discord groupchat every time to plan.
+
+**Business idea, in STE:** a future social network does not try to hold a user's attention inside the app. Instead, it moves the user into a real, offline activity. This is Rally's business idea.
+
+---
+
+## 2. Features (top row of the board)
+
+The board places these notes in one row, left to right, under two large labels: "Rally" and "Features." The list below keeps that left-to-right order.
+
+**Brainstorming** — a label on the board, not a feature. It marks this area as open space for new notes.
+
+**AI trip planner.** This AI tool builds a schedule for a Notion. More than one member of the Notion can edit the schedule together. The tool shows travel time and route on the map.
+
+**Project status note (from the board).** The team is in the planning stage now. Events already happen in person. The team plans custom stages for the project.
+
+**About-me profile.** Each user writes a short profile. Other users read it, so they understand the user better than from a username alone.
+
+**Scheduling tool.** This tool works like Calendly. A user sets open times, and other users pick a time from the list.
+
+**Voting tool.** Members of a Notion vote on a choice, such as a restaurant. The board note says a vote is hard to run without this tool.
+
+**Equipment list.** The app shows a list of items a member needs for the activity.
+
+**Bill-split tool.** The app splits the cost of an activity between members of a Notion.
+
+**Map interface.** The app shows a 2D map as the main screen. The map is not one tab among many — the board note marks it "CENTRAL COMPONENT," so it is the home screen of the app.
+
+**AI Notion builder.** This AI reads each user's status. From these statuses, the AI builds a new Notion: a group, a place, and a plan. *(The board draws a direct connector line between this note and "Looks at ppls statuses" — the two notes are one idea, split across two sticky notes.)*
+
+---
+
+## 3. Notions (lower part of the board)
+
+The board does not put one label on this part. Every note in it names or describes a "Notion," so this document groups them under that word. Positions below are the note's real position on the board, read top to bottom.
+
+### 3.1 Where a Notion comes from
+
+The board draws a straight connector line between these two notes, so they are a direct pair on the source board:
+
+- **User-made Notion** — a user sets the activity by hand.
+- **AI-made Notion** — the AI builds the Notion (see the AI Notion builder in section 2).
+
+### 3.2 Notion types
+
+Three notes sit in the next row of the board:
+
+- **Public Notion** — board quote: *"Anyone can join."*
+- **Private notion** — board quote: *"Add friends on Rally and plan together."*
+- **Business / Sponsored Notion** — a business sets up or pays for the Notion.
+
+### 3.3 Supporting systems
+
+Four notes sit in the next row of the board:
+
+- **Account info** — the app stores account data for accountability and security.
+- **Lobby system** — board quote: *"robust customisation. People can set caps, etc."* The owner of a Notion controls these settings.
+- **Name-and-password join** — a user joins a Notion by its name and password, not by a friend request. The board note ties this directly to the "add friends" problem in section 4.
+- **Outside connections** — the app connects to Discord groups and other social apps.
+
+### 3.4 Two open questions from the board
+
+The board states these two questions as open, not as decided features:
+
+- *"What if user don't come to too many events they signed up?"*
+- *"What if user is dangerous or likes to beat up someone?"*
+
+### 3.5 Notes placed under the two questions
+
+The board places three more notes below the two questions above. This document keeps the pairing exactly as drawn:
+
+- Below the no-show question, the board places: *"Checkin System? w/ location sync?"* — **this note still carries a question mark on the board.** It is a candidate idea, not a decided feature. The check-in policy (what triggers it, what happens next, how much location data the app needs) still needs a decision.
+- Below the danger question, the board states, without a question mark: a Public Notion is open to a user only after an ID check.
+- Near both questions, the board adds a third note, also without a question mark: a review system, tied to one specific Notion, for accountability after the activity.
+
+### 3.6 Contact sharing after a Notion
+
+One more note sits near section 3.3: *"If all goes well can expose user contact they choose so ppl they hang out with can add eachother with ease."* In STE: after a Notion, the app gives the user an option to share contact details with other members the user picks. The user picks this option — the app does not do it without the user's choice.
+
+---
+
+## 4. Build order (added guidance, not from the board)
+
+The board does not set a build order. This order is this document's own suggestion, based on the vision in section 1. Treat it as a starting point for planning, not as a rule from the source material.
+
+1. **Core loop:** the AI Notion builder, the Notion room (join, countdown, close), the map interface.
+2. **Trust:** the ID check for Public Notions, the review system, a decision on the check-in question.
+3. **Private use:** Private Notions, name-and-password join, about-me profiles, opt-in contact sharing.
+4. **Group tools:** the voting tool, the scheduling tool, the bill-split tool, the equipment list, the AI trip planner.
+5. **Growth:** outside connections (Discord, social apps), Business / Sponsored Notions, the lobby system.
+
+---
+
+## 5. Open questions (need a decision, not yet answered by the board)
+
+- **Check-in system:** the board itself marks this with a question mark. What starts a check-in? What happens after a no-show? How much location data does the app need? Favor an opt-in check at join time over constant location tracking.
+- **AI status input:** what counts as a user "status" for the AI Notion builder — a direct tap from the user, or a guess by the app? Where does the first pool of active users come from before the app has many users in one area?
+- **Contact sharing:** the exact steps for the opt-in in section 3.6, and whether a user can turn sharing off after the fact.
+- **Business Notion rules:** how a Business / Sponsored Notion looks different from a user Notion on screen, and what settings the lobby system in section 3.3 actually gives to the owner.
+
+
+---
+
+## 6. Development roadmap
+
+Section 4 gives the order of the work. This section gives the milestones. Each milestone has a definition of done. Do the milestones in order. A milestone is complete only when its definition of done is true — not when its code is written.
+
+### Locked stack decisions
+
+These decisions are made. Do not revisit them without a reason recorded here.
+
+| Concern | Choice | Note |
+|---|---|---|
+| Framework | Next.js, App Router, TypeScript | Convex has an official Next.js path. |
+| Styling | Tailwind CSS | |
+| Backend and realtime | Convex | Reactive queries give the live map and the live room for free. |
+| Map renderer | MapLibre GL JS | Free fork of Mapbox GL JS. See [map.md](map.md). |
+| Map tiles | MapTiler | Free tier. Style URL plus a public key. |
+| AI | GMI Cloud | OpenAI-compatible. `https://api.gmi-serving.com/v1/chat/completions`. |
+
+**Deferred on purpose.** The app does not use the `@convex-dev/geospatial` component or the `@convex-dev/presence` component yet. At MVP scale — hundreds of active users in one area — a plain latitude/longitude filter and a `lastSeenAt` timestamp do the same job with less setup. The geospatial component is also still in beta. Add these components when a real query gets slow, not before.
+
+**Key safety.** The GMI Cloud key is a server key. It lives in the Convex environment, not in `.env.local` and never in client code. The MapTiler key is a public key and can go in `.env.local`.
+
+### M0 — Scaffold
+
+Set up the project: Next.js, TypeScript, Tailwind, Convex, and MapLibre. Put a full-screen map on the home screen. Center the map on the user's location, with a fixed fallback center if the browser refuses.
+
+*Done when:* `npm run dev` shows a full-screen map, and `npx convex dev` connects without an error.
+
+### M1 — Core loop
+
+Build the CONNECT flow from section 1, end to end. A user switches on "I'm down for something," picks a mood, and adds free text. The AI Notion builder reads the active statuses near that user and builds one Notion. The user selects JOIN and enters a room. The room holds a live message list. The owner closes the room after the activity.
+
+*Done when:* two browser sessions each broadcast a status, one session triggers a build, both sessions land in the same room, and a message sent in one session appears in the other without a refresh.
+
+### M2 — Real map data
+
+Put every element from the map elements list in [map.md](map.md) on screen: Notion pins with a distinct style for each Notion type, a clustered layer of active users, a draggable radius selector, the mood filter bar, the Notion preview panel, the route and ETA line, and the "you are here" marker. Add the DISCOVER flow — the user filters and browses open Notions instead of asking the AI for one.
+
+*Done when:* a user can find and join a Notion from the map alone, without the AI.
+
+### M3 — Identity and trust
+
+Replace the development identity with real accounts. Add the about-me profile from section 2. Add the ID check, and gate Public Notions behind it. Add the review system tied to one Notion. Decide the check-in question from section 5 and build the decision.
+
+*Done when:* a user without an ID check cannot create a Public Notion, and a user can leave a review after a Notion closes.
+
+### M4 — Group tools
+
+Add the tools from section 2, each one scoped to a single Notion room: the voting tool, the scheduling tool, the bill-split tool, the equipment list, and the AI trip planner. Add the RALLY flow from section 1 — a user builds a Notion by hand and invites people to it.
+
+*Done when:* a user can plan a full activity in one room without leaving Rally.
+
+### M5 — Growth
+
+Add outside connections to Discord and other social apps. Add Business / Sponsored Notions and the lobby system from section 3.3. Add the opt-in contact sharing from section 3.6. Evaluate a React Native app.
+
+*Done when:* the web app proves the core loop with real users, and the mobile decision has evidence behind it.
+
+---
+
+# Tech Stack
+
+**Platform order.** The MVP targets the web first, not a native mobile app. The team is not specialized in mobile development, and a web app is faster to build, test, and ship a first version. Mobile (React Native / Expo) is a later phase, once the web version proves the core loop. This changes the map library choice: the web MVP should use a JS map library (Mapbox GL JS or MapLibre GL JS) that runs in a browser, not a React Native map SDK.
+
+The full stack decision table is in section 6. In short: Next.js, Convex, MapLibre GL JS with MapTiler tiles, and GMI Cloud for the AI.
