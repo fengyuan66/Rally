@@ -19,6 +19,7 @@ import type * as http from "../http.js";
 import type * as idCheck from "../idCheck.js";
 import type * as idCheckProvider from "../idCheckProvider.js";
 import type * as identity from "../identity.js";
+import type * as joinSecret from "../joinSecret.js";
 import type * as messages from "../messages.js";
 import type * as notions from "../notions.js";
 import type * as places from "../places.js";
@@ -49,6 +50,7 @@ declare const fullApi: ApiFromModules<{
   idCheck: typeof idCheck;
   idCheckProvider: typeof idCheckProvider;
   identity: typeof identity;
+  joinSecret: typeof joinSecret;
   messages: typeof messages;
   notions: typeof notions;
   places: typeof places;

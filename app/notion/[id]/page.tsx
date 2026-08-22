@@ -15,12 +15,14 @@ import { EquipmentList } from "@/components/EquipmentList";
 import { TripPlanner } from "@/components/TripPlanner";
 import { ReviewPanel } from "@/components/ReviewPanel";
 import { CheckInPanel } from "@/components/CheckInPanel";
+import { InvitePanel } from "@/components/InvitePanel";
 import type { NotionPin, StatusPin } from "@/components/RallyMap";
 
 const RallyMap = dynamic(() => import("@/components/RallyMap"), { ssr: false });
 
 const TABS = [
   { id: "chat", label: "💬 Chat" },
+  { id: "invite", label: "🔗 Invite" },
   { id: "checkin", label: "📍 Check in" },
   { id: "vote", label: "🗳️ Vote" },
   { id: "schedule", label: "📅 Schedule" },
@@ -52,6 +54,7 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
   const messages = useQuery(api.messages.list, isMember ? { notionId } : "skip");
   const joinNotion = useMutation(api.notions.join);
   const [joining, setJoining] = useState(false);
+  const [joinError, setJoinError] = useState<string | null>(null);
   const nearby = useQuery(
     api.statuses.nearby,
     location ? { lat: location.lat, lng: location.lng, radiusMeters: 5000 } : "skip",
@@ -83,18 +86,33 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
             {data.notion.placeName} · {data.notion.walkMinutes}-min walk
           </p>
         </div>
-        <p className="text-sm text-neutral-500">Join to see the chat and the group tools.</p>
+        <p className="text-sm text-neutral-500">
+          {data.notion.type === "private"
+            ? "This one is invite-only. Open its invite link, or join with its name and password."
+            : data.isFull
+              ? "This Notion is full."
+              : "Join to see the chat and the group tools."}
+        </p>
+        {joinError && <p className="text-sm text-red-600">{joinError}</p>}
         <div className="flex gap-2">
           <button
             onClick={async () => {
               setJoining(true);
+              setJoinError(null);
               try {
                 await joinNotion({ notionId });
+              } catch (cause) {
+                setJoinError(cause instanceof Error ? cause.message : "Couldn’t join.");
               } finally {
                 setJoining(false);
               }
             }}
-            disabled={joining || data.notion.state === "closed"}
+            disabled={
+              joining ||
+              data.notion.state === "closed" ||
+              data.notion.type === "private" ||
+              data.isFull
+            }
             className="rounded-xl bg-blue-600 px-5 py-2 font-semibold text-white disabled:opacity-50"
           >
             {data.notion.state === "closed" ? "Closed" : joining ? "Joining…" : "JOIN"}
@@ -196,8 +214,14 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
           <header className="mt-3">
             <h1 className="text-xl font-bold">{mood?.emoji} {notion.title}</h1>
             <p className="text-neutral-600">{notion.blurb}</p>
-            <p className="mt-1 text-sm text-neutral-500">{notion.placeName} · leave in {notion.leaveInMinutes} min · {notion.walkMinutes}-min walk</p>
-            <p className="mt-1 text-sm text-neutral-500">{notion.state === "closed" ? "Closed" : `Open · ${notion.type}`}</p>
+            <p className="mt-1 text-sm text-neutral-500">{notion.placeName}{notion.placeAddress ? ` · ${notion.placeAddress}` : ""} · leave in {notion.leaveInMinutes} min · {notion.walkMinutes}-min walk</p>
+            {notion.startsAt !== undefined && (
+              <p className="mt-1 text-sm text-neutral-500">🕒 {new Date(notion.startsAt).toLocaleString()}</p>
+            )}
+            <p className="mt-1 text-sm text-neutral-500">
+              {notion.state === "closed" ? "Closed" : `Open · ${notion.type}`}
+              {notion.memberCap !== undefined ? ` · ${data.memberCount}/${notion.memberCap}` : ""}
+            </p>
           </header>
 
           <div className="mt-3 flex flex-wrap gap-2">
@@ -226,6 +250,7 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
             </>
           ) : (
             <div className="mt-3 flex-1 overflow-y-auto pb-2">
+              {activeTab === "invite" && <InvitePanel notionId={notionId} isOwner={isOwner} />}
               {activeTab === "checkin" && <CheckInPanel notionId={notionId} userId={currentUserId} closed={isClosed} />}
               {activeTab === "vote" && <VotingPanel notionId={notionId} />}
               {activeTab === "schedule" && <SchedulingPanel notionId={notionId} userId={currentUserId} />}

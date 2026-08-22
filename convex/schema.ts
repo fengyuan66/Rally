@@ -75,9 +75,37 @@ export default defineSchema({
     state: v.union(v.literal("open"), v.literal("active"), v.literal("closed")),
     createdBy: v.id("users"),
     createdAt: v.number(),
+
+    // The RALLY flow's lobby (plan.md 3.3, M4). Every field below is optional
+    // because AI-made Notions, the demo seed, and every row written before the
+    // RALLY flow shipped have none of them.
+
+    // The planned start, epoch ms. `leaveInMinutes` above stays the number the
+    // map card reads; this is the wall-clock time the owner actually picked.
+    startsAt: v.optional(v.number()),
+    // Maximum members including the owner. Absent means no cap.
+    memberCap: v.optional(v.number()),
+    // Set when the owner picked a real OSM place instead of dropping a pin.
+    // The name/lat/lng above are copied from it, so the room still reads
+    // correctly if the cached `places` row is later evicted.
+    placeId: v.optional(v.id("places")),
+    placeAddress: v.optional(v.string()),
+
+    // The shareable invite link's secret. Never returned to a non-member.
+    inviteCode: v.optional(v.string()),
+    // `normalizeJoinName(title)` — the lookup key for the name-and-password
+    // join in plan.md 3.3. Not unique: two groups may pick the same name, so
+    // the password decides which room the joiner lands in.
+    joinKey: v.optional(v.string()),
+    // Salted, iterated digest of the room password. See convex/joinSecret.ts.
+    // The password itself is never stored and never leaves the mutation.
+    joinPassword: v.optional(v.object({ salt: v.string(), hash: v.string() })),
+
     demoKey: v.optional(v.string()),
   })
     .index("by_state", ["state"])
+    .index("by_invite_code", ["inviteCode"])
+    .index("by_join_key", ["joinKey"])
     .index("by_demo_key", ["demoKey"]),
 
   // Real-world POIs pulled from OpenStreetMap (see lib/places.ts for the
