@@ -220,7 +220,7 @@ export default function Home() {
         )}
       </div>
       <div className="pointer-events-none absolute inset-0 z-10 flex items-end justify-center p-4 sm:items-center sm:justify-end sm:p-6">
-        <div className="pointer-events-auto flex flex-col items-center gap-2 sm:items-end">
+        <div className="pointer-events-auto flex max-h-[calc(100dvh-2rem)] w-80 flex-col items-center gap-2 overflow-y-auto overscroll-contain pb-1 pr-1 sm:max-h-[calc(100dvh-3rem)] sm:items-end">
           {selectedNotion && (
             <div className="relative">
               <button
