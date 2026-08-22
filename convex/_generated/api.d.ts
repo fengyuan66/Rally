@@ -14,6 +14,7 @@ import type * as messages from "../messages.js";
 import type * as notions from "../notions.js";
 import type * as seed from "../seed.js";
 import type * as statuses from "../statuses.js";
+import type * as tripPlanner from "../tripPlanner.js";
 import type * as users from "../users.js";
 import type * as venues from "../venues.js";
 
@@ -30,6 +31,7 @@ declare const fullApi: ApiFromModules<{
   notions: typeof notions;
   seed: typeof seed;
   statuses: typeof statuses;
+  tripPlanner: typeof tripPlanner;
   users: typeof users;
   venues: typeof venues;
 }>;
