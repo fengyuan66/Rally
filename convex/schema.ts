@@ -104,6 +104,35 @@ export default defineSchema({
     .index("by_user", ["userId"])
     .index("by_notion_and_user", ["notionId", "userId"]),
 
+  // One check-in per member per Notion (plan.md §5). A row is created in
+  // "pending" the moment a user joins; the user moves it to "arrived" with a
+  // single opt-in location read inside the Notion's geofence ring. Deliberately
+  // holds no lat/lng — `distanceMeters` is computed in the mutation from
+  // coordinates that are never written down, so the table can never become a
+  // location history.
+  checkIns: defineTable({
+    notionId: v.id("notions"),
+    userId: v.id("users"),
+    state: v.union(
+      v.literal("pending"),
+      v.literal("arrived"),
+      // The user declined to share a location. Not a no-show — just a
+      // check-in with no location proof behind it.
+      v.literal("unverified"),
+      // Set only when the owner closes the Notion, for rows still pending.
+      v.literal("no_show"),
+    ),
+    createdAt: v.number(),
+    // When the user acted: arrived, declined, or was marked a no-show.
+    resolvedAt: v.optional(v.number()),
+    // Distance from the Notion's place at the moment of an "arrived" check-in,
+    // rounded to 10 m. Absent for every other state.
+    distanceMeters: v.optional(v.number()),
+  })
+    .index("by_notion", ["notionId"])
+    .index("by_user", ["userId"])
+    .index("by_notion_and_user", ["notionId", "userId"]),
+
   messages: defineTable({
     notionId: v.id("notions"),
     userId: v.id("users"),

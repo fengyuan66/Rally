@@ -14,12 +14,14 @@ import { BillSplitPanel } from "@/components/BillSplitPanel";
 import { EquipmentList } from "@/components/EquipmentList";
 import { TripPlanner } from "@/components/TripPlanner";
 import { ReviewPanel } from "@/components/ReviewPanel";
+import { CheckInPanel } from "@/components/CheckInPanel";
 import type { NotionPin, StatusPin } from "@/components/RallyMap";
 
 const RallyMap = dynamic(() => import("@/components/RallyMap"), { ssr: false });
 
 const TABS = [
   { id: "chat", label: "💬 Chat" },
+  { id: "checkin", label: "📍 Check in" },
   { id: "vote", label: "🗳️ Vote" },
   { id: "schedule", label: "📅 Schedule" },
   { id: "split", label: "💸 Split" },
@@ -60,6 +62,8 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
   );
   const send = useMutation(api.messages.send);
   const close = useMutation(api.notions.close);
+  // Member-only on the server, so it waits on the same gate the tools do.
+  const geofence = useQuery(api.checkins.geofence, isMember ? { notionId } : "skip");
 
   if (data === undefined || !userId) {
     return <main className="flex h-dvh items-center justify-center">Loading…</main>;
@@ -159,6 +163,7 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
             if (clickedId !== notionId) router.push(`/notion/${clickedId}`);
           }}
           selectedNotion={{ id: notionId, lat: notion.lat, lng: notion.lng, title: notion.title, type: notion.type }}
+          checkInGeofence={notion.state !== "closed" ? geofence ?? null : null}
         />
         {!sidebarOpen && (
           <button
@@ -221,6 +226,7 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
             </>
           ) : (
             <div className="mt-3 flex-1 overflow-y-auto pb-2">
+              {activeTab === "checkin" && <CheckInPanel notionId={notionId} userId={currentUserId} closed={isClosed} />}
               {activeTab === "vote" && <VotingPanel notionId={notionId} />}
               {activeTab === "schedule" && <SchedulingPanel notionId={notionId} userId={currentUserId} />}
               {activeTab === "split" && <BillSplitPanel notionId={notionId} />}

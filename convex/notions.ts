@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { Id } from "./_generated/dataModel";
 import { haversineMeters } from "./geo";
 import { publicProfile, requireOwner, requireUserId } from "./identity";
+import { ensureCheckIn, markNoShows } from "./checkins";
 
 // The creator is never a client argument: `create` takes it from ctx.auth and
 // `createInternal` is only reachable from the AI action, which does the same.
@@ -69,10 +70,12 @@ async function insertNotion(
     role: "owner",
     joinedAt: Date.now(),
   });
+  await ensureCheckIn(ctx, notionId, args.createdBy);
 
   for (const userId of args.invitedUserIds) {
     if (userId === args.createdBy) continue;
     await ctx.db.insert("members", { notionId, userId, role: "member", joinedAt: Date.now() });
+    await ensureCheckIn(ctx, notionId, userId);
   }
 
   return notionId;
@@ -144,9 +147,18 @@ export const join = mutation({
       .query("members")
       .withIndex("by_notion_and_user", (q) => q.eq("notionId", notionId).eq("userId", userId))
       .unique();
-    if (existing) return existing._id;
+    if (existing) {
+      // A rejoin still needs the check-in row (members added before the
+      // check-in system shipped).
+      await ensureCheckIn(ctx, notionId, userId);
+      return existing._id;
+    }
 
-    return await ctx.db.insert("members", { notionId, userId, role: "member", joinedAt: Date.now() });
+    const memberId = await ctx.db.insert("members", { notionId, userId, role: "member", joinedAt: Date.now() });
+    // The check-in starts here, at join time, and stays pending until the user
+    // opts into a single location read at the place (plan.md section 5).
+    await ensureCheckIn(ctx, notionId, userId);
+    return memberId;
   },
 });
 
@@ -155,5 +167,8 @@ export const close = mutation({
   handler: async (ctx, { notionId }) => {
     await requireOwner(ctx, notionId);
     await ctx.db.patch(notionId, { state: "closed" });
+    // Closing the Notion is what settles the no-show question, so a member who
+    // arrived late still counts as arrived.
+    await markNoShows(ctx, notionId);
   },
 });
