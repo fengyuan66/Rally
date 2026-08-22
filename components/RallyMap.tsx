@@ -39,6 +39,12 @@ export interface PlacePin {
   distanceMeters: number;
 }
 
+export interface MeetingPlacePick {
+  lat: number;
+  lng: number;
+  name: string;
+}
+
 const NOTION_COLOR: Record<NotionPin["type"], string> = {
   public: "#16a34a",
   private: "#7c3aed",
@@ -227,6 +233,9 @@ interface RallyMapProps {
   onRadiusChange?: (meters: number) => void;
   /** Notion to draw a straight route/ETA line to from "you are here". Omit/null to hide it. */
   selectedNotion?: NotionPin | null;
+  /** Enables Shift+click place selection for the manual Notion creator. */
+  pickingMeetingPlace?: boolean;
+  onMeetingPlacePick?: (place: MeetingPlacePick) => void;
   /**
    * Check-in geofence ring (map.md map elements, decided in plan.md §5): the
    * circle at a Notion's place that a member must be inside to check in.
@@ -245,6 +254,8 @@ export default function RallyMap({
   radiusMeters,
   onRadiusChange,
   selectedNotion,
+  pickingMeetingPlace,
+  onMeetingPlacePick,
   checkInGeofence,
 }: RallyMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -255,6 +266,7 @@ export default function RallyMap({
   const notionMarkersRef = useRef<maplibregl.Marker[]>([]);
   const radiusHandleRef = useRef<maplibregl.Marker | null>(null);
   const routeLabelRef = useRef<maplibregl.Marker | null>(null);
+  const skipNextMapClickRef = useRef(false);
 
   const onLocateRef = useRef(onLocate);
   onLocateRef.current = onLocate;
@@ -269,6 +281,10 @@ export default function RallyMap({
   radiusMetersRef.current = radiusMeters;
   const selectedNotionRef = useRef(selectedNotion);
   selectedNotionRef.current = selectedNotion;
+  const pickingMeetingPlaceRef = useRef(pickingMeetingPlace);
+  pickingMeetingPlaceRef.current = pickingMeetingPlace;
+  const onMeetingPlacePickRef = useRef(onMeetingPlacePick);
+  onMeetingPlacePickRef.current = onMeetingPlacePick;
   const checkInGeofenceRef = useRef(checkInGeofence);
   checkInGeofenceRef.current = checkInGeofence;
 
@@ -448,6 +464,21 @@ export default function RallyMap({
     };
 
     map.on("click", (e) => {
+      if (skipNextMapClickRef.current) {
+        skipNextMapClickRef.current = false;
+        return;
+      }
+      // The explicit picker mode makes a regular click reliable on touchpads
+      // and browsers that do not preserve Shift on a MapLibre click event.
+      // Shift+click remains supported; Ctrl+click still moves only "you".
+      if (pickingMeetingPlaceRef.current) {
+        onMeetingPlacePickRef.current?.({
+          lat: e.lngLat.lat,
+          lng: e.lngLat.lng,
+          name: `Dropped pin · ${e.lngLat.lat.toFixed(4)}, ${e.lngLat.lng.toFixed(4)}`,
+        });
+        return;
+      }
       if (!e.originalEvent.ctrlKey) return;
       placeYouMarker(e.lngLat.lat, e.lngLat.lng);
       onLocateRef.current(e.lngLat.lat, e.lngLat.lng);
@@ -497,6 +528,14 @@ export default function RallyMap({
       map.on("click", PLACES_DOT_LAYER_ID, (e) => {
         const feature = e.features?.[0];
         if (!feature || feature.geometry.type !== "Point") return;
+        if (pickingMeetingPlaceRef.current) {
+          e.preventDefault();
+          skipNextMapClickRef.current = true;
+          const name = typeof feature.properties?.name === "string" ? feature.properties.name : "Selected place";
+          const [lng, lat] = feature.geometry.coordinates as [number, number];
+          onMeetingPlacePickRef.current?.({ lat, lng, name });
+          return;
+        }
         placePopupRef.current?.remove();
         placePopupRef.current = new maplibregl.Popup({ offset: 10, closeButton: false })
           .setLngLat(feature.geometry.coordinates as [number, number])
@@ -688,6 +727,13 @@ export default function RallyMap({
       placePopupRef.current = null;
     }
   }, [places]);
+
+  // A direct visual cue that the next map click selects the meeting place.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    map.getCanvas().style.cursor = pickingMeetingPlace ? "crosshair" : "";
+  }, [pickingMeetingPlace]);
 
   // Notion pins, colored by type.
   useEffect(() => {

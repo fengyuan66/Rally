@@ -1,18 +1,22 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation } from "convex/react";
 import { useRouter } from "next/navigation";
 import { api } from "@/convex/_generated/api";
 import { MOODS, MoodId } from "@/lib/moods";
 import { useCurrentUser } from "@/lib/currentUser";
+import type { MeetingPlacePick } from "./RallyMap";
 
 interface CreateNotionProps {
   location: { lat: number; lng: number } | null;
+  meetingPlace: MeetingPlacePick | null;
+  pickingMeetingPlace: boolean;
+  onToggleMeetingPlacePicker: () => void;
 }
 
 /** Manual RALLY flow: create a user-made Notion, then enter its room. */
-export function CreateNotion({ location }: CreateNotionProps) {
+export function CreateNotion({ location, meetingPlace, pickingMeetingPlace, onToggleMeetingPlacePicker }: CreateNotionProps) {
   const router = useRouter();
   // The creator is the signed-in user: `notions.create` takes it from ctx.auth,
   // and this read is only to disable the Public option before the round trip.
@@ -30,8 +34,13 @@ export function CreateNotion({ location }: CreateNotionProps) {
 
   const canCreatePublic = user?.idVerified === true;
 
+  useEffect(() => {
+    if (meetingPlace) setPlaceName(meetingPlace.name);
+  }, [meetingPlace]);
+
   async function handleCreate() {
-    if (!location) {
+    const meetingLocation = meetingPlace ?? location;
+    if (!meetingLocation) {
       setError("Set your location on the map before creating a Notion.");
       return;
     }
@@ -48,8 +57,8 @@ export function CreateNotion({ location }: CreateNotionProps) {
         blurb: blurb.trim(),
         mood,
         placeName: placeName.trim() || "Meet at the map location",
-        lat: location.lat,
-        lng: location.lng,
+        lat: meetingLocation.lat,
+        lng: meetingLocation.lng,
         leaveInMinutes: Math.max(0, Math.round(leaveInMinutes) || 0),
         walkMinutes: Math.max(0, Math.round(walkMinutes) || 0),
         type,
@@ -74,7 +83,20 @@ export function CreateNotion({ location }: CreateNotionProps) {
       <div className="mt-3 space-y-3">
         <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="What are you planning?" className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm" />
         <textarea value={blurb} onChange={(event) => setBlurb(event.target.value)} placeholder="Add details for people who join" rows={3} className="w-full resize-none rounded-lg border border-neutral-300 px-3 py-2 text-sm" />
-        <input value={placeName} onChange={(event) => setPlaceName(event.target.value)} placeholder="Meeting place (optional)" className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm" />
+        <div>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="meeting-place" className="text-sm font-medium">Meeting place</label>
+            <button type="button" onClick={onToggleMeetingPlacePicker} className={`rounded-lg border px-2 py-1 text-xs font-semibold ${pickingMeetingPlace ? "border-violet-600 bg-violet-50 text-violet-700" : "border-neutral-300 text-neutral-700"}`}>
+              {pickingMeetingPlace ? "Cancel picker" : "Pick on map"}
+            </button>
+          </div>
+          <input id="meeting-place" value={placeName} onChange={(event) => setPlaceName(event.target.value)} placeholder="Meeting place (optional)" className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm" />
+          {pickingMeetingPlace ? (
+            <p className="mt-1 text-xs font-medium text-violet-700">Click or Shift+click a place dot or any point on the map.</p>
+          ) : meetingPlace ? (
+            <p className="mt-1 text-xs text-neutral-500">Map point selected · {meetingPlace.lat.toFixed(4)}, {meetingPlace.lng.toFixed(4)}</p>
+          ) : null}
+        </div>
 
         <div>
           <p className="text-sm font-medium">What&apos;s the vibe?</p>
@@ -99,8 +121,8 @@ export function CreateNotion({ location }: CreateNotionProps) {
         </div>
 
         {error && <p className="text-sm text-red-600">{error}</p>}
-        <button onClick={handleCreate} disabled={creating || !location} className="w-full rounded-xl bg-violet-600 py-2 font-semibold text-white disabled:opacity-50">
-          {creating ? "Creating…" : location ? "Create Notion" : "Waiting for your location…"}
+        <button onClick={handleCreate} disabled={creating || (!location && !meetingPlace)} className="w-full rounded-xl bg-violet-600 py-2 font-semibold text-white disabled:opacity-50">
+          {creating ? "Creating…" : location || meetingPlace ? "Create Notion" : "Waiting for your location…"}
         </button>
       </div>
     </div>

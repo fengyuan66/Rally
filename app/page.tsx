@@ -12,7 +12,7 @@ import { ProfileEditor } from "@/components/ProfileEditor";
 import { NotionCard } from "@/components/NotionCard";
 import { CreateNotion } from "@/components/CreateNotion";
 import { Id } from "@/convex/_generated/dataModel";
-import type { NotionPin, PlacePin, StatusPin } from "@/components/RallyMap";
+import type { MeetingPlacePick, NotionPin, PlacePin, StatusPin } from "@/components/RallyMap";
 import {
   DEFAULT_PLACE_DISPLAY_RADIUS_METERS,
   MAX_PLACE_DISPLAY_RADIUS_METERS,
@@ -40,6 +40,8 @@ export default function Home() {
   const [mode, setMode] = useState<"down" | "discover" | "create">("down");
   const [showProfile, setShowProfile] = useState(false);
   const [showPlaces, setShowPlaces] = useState(true);
+  const [meetingPlace, setMeetingPlace] = useState<MeetingPlacePick | null>(null);
+  const [pickingMeetingPlace, setPickingMeetingPlace] = useState(false);
   const [selectedNotionId, setSelectedNotionId] = useState<Id<"notions"> | null>(null);
   const [joiningSelectedNotion, setJoiningSelectedNotion] = useState(false);
   const joinNotion = useMutation(api.notions.join);
@@ -151,6 +153,11 @@ export default function Home() {
         places={placePins}
         onLocate={(lat, lng) => setLocation({ lat, lng })}
         onNotionClick={(id) => setSelectedNotionId(id as Id<"notions">)}
+        pickingMeetingPlace={mode === "create" && pickingMeetingPlace}
+        onMeetingPlacePick={(place) => {
+          setMeetingPlace(place);
+          setPickingMeetingPlace(false);
+        }}
         radiusMeters={searchRadiusMeters}
         onRadiusChange={(meters) => setSearchRadiusMeters(clampSearchRadius(meters))}
       />
@@ -268,7 +275,14 @@ export default function Home() {
           {userId && mode === "discover" && (
             <DiscoverPanel location={location} radiusMeters={searchRadiusMeters} />
           )}
-          {userId && mode === "create" && <CreateNotion location={location} />}
+          {userId && mode === "create" && (
+            <CreateNotion
+              location={location}
+              meetingPlace={meetingPlace}
+              pickingMeetingPlace={pickingMeetingPlace}
+              onToggleMeetingPlacePicker={() => setPickingMeetingPlace((active) => !active)}
+            />
+          )}
           {location && (
             <p className="pointer-events-none rounded-full bg-white/90 px-3 py-1 text-xs text-neutral-500 shadow">
               📍 {location.lat.toFixed(4)}, {location.lng.toFixed(4)} · searching within {formatSearchRadius(searchRadiusMeters)}
