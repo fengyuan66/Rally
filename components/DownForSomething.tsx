@@ -6,16 +6,19 @@ import { useRouter } from "next/navigation";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { MOODS, MoodId } from "@/lib/moods";
+import { useCurrentUser } from "@/lib/currentUser";
 import { NotionCard } from "./NotionCard";
 
 interface DownForSomethingProps {
-  userId: Id<"users">;
   location: { lat: number; lng: number } | null;
   radiusMeters: number;
 }
 
-export function DownForSomething({ userId, location, radiusMeters }: DownForSomethingProps) {
+export function DownForSomething({ location, radiusMeters }: DownForSomethingProps) {
   const router = useRouter();
+  // Only to hide yourself from the member list — the server takes the caller
+  // from ctx.auth, so nothing below sends an id.
+  const { userId } = useCurrentUser();
   const broadcast = useMutation(api.statuses.broadcast);
   const buildNotion = useAction(api.ai.buildNotion);
   const join = useMutation(api.notions.join);
@@ -35,8 +38,8 @@ export function DownForSomething({ userId, location, radiusMeters }: DownForSome
     setPhase("assembling");
     setError(null);
     try {
-      await broadcast({ userId, mood, freeText, lat: location.lat, lng: location.lng, radiusMeters });
-      const id = await buildNotion({ userId, mood, freeText, lat: location.lat, lng: location.lng, radiusMeters });
+      await broadcast({ mood, freeText, lat: location.lat, lng: location.lng, radiusMeters });
+      const id = await buildNotion({ mood, freeText, lat: location.lat, lng: location.lng, radiusMeters });
       setNotionId(id);
       setPhase("idle");
     } catch (e) {
@@ -48,7 +51,7 @@ export function DownForSomething({ userId, location, radiusMeters }: DownForSome
   async function handleJoin() {
     if (!notionId) return;
     setJoining(true);
-    await join({ notionId, userId });
+    await join({ notionId });
     router.push(`/notion/${notionId}`);
   }
 

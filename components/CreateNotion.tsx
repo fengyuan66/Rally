@@ -1,21 +1,22 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { useRouter } from "next/navigation";
 import { api } from "@/convex/_generated/api";
-import { Id } from "@/convex/_generated/dataModel";
 import { MOODS, MoodId } from "@/lib/moods";
+import { useCurrentUser } from "@/lib/currentUser";
 
 interface CreateNotionProps {
-  userId: Id<"users">;
   location: { lat: number; lng: number } | null;
 }
 
 /** Manual RALLY flow: create a user-made Notion, then enter its room. */
-export function CreateNotion({ userId, location }: CreateNotionProps) {
+export function CreateNotion({ location }: CreateNotionProps) {
   const router = useRouter();
-  const user = useQuery(api.users.get, { userId });
+  // The creator is the signed-in user: `notions.create` takes it from ctx.auth,
+  // and this read is only to disable the Public option before the round trip.
+  const { user } = useCurrentUser();
   const createNotion = useMutation(api.notions.create);
   const [title, setTitle] = useState("");
   const [blurb, setBlurb] = useState("");
@@ -53,7 +54,6 @@ export function CreateNotion({ userId, location }: CreateNotionProps) {
         walkMinutes: Math.max(0, Math.round(walkMinutes) || 0),
         type,
         origin: "user",
-        createdBy: userId,
         invitedUserIds: [],
       });
       router.push(`/notion/${notionId}`);

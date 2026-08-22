@@ -100,7 +100,6 @@ export function AvailabilityGrid({ pollId, userId, onDeleted }: AvailabilityGrid
       try {
         await setAvailability({
           pollId,
-          userId,
           days: dates.map((date) => ({
             date,
             slots: Array.from(state[date] ?? []).sort((a, b) => a - b),
@@ -113,7 +112,7 @@ export function AvailabilityGrid({ pollId, userId, onDeleted }: AvailabilityGrid
         dirtyRef.current = false;
       }
     },
-    [pollId, userId, setAvailability],
+    [pollId, setAvailability],
   );
 
   // A drag can end anywhere on the page, so the release is handled globally.
@@ -204,7 +203,6 @@ export function AvailabilityGrid({ pollId, userId, onDeleted }: AvailabilityGrid
     try {
       await finalizeSlot({
         pollId,
-        userId,
         date,
         slotIndex,
         startTime: cellToEpochMs(poll!, date, slotIndex),
@@ -254,7 +252,7 @@ export function AvailabilityGrid({ pollId, userId, onDeleted }: AvailabilityGrid
           </span>
           {isOwner && (
             <button
-              onClick={() => unfinalize({ pollId, userId })}
+              onClick={() => unfinalize({ pollId })}
               className="text-xs font-semibold text-blue-700 underline"
             >
               unlock
@@ -394,7 +392,7 @@ export function AvailabilityGrid({ pollId, userId, onDeleted }: AvailabilityGrid
         <button
           onClick={() => {
             setMine({});
-            void clearMine({ pollId, userId });
+            void clearMine({ pollId });
           }}
           className="font-semibold text-neutral-500 underline"
         >
@@ -403,7 +401,7 @@ export function AvailabilityGrid({ pollId, userId, onDeleted }: AvailabilityGrid
         {isOwner && (
           <button
             onClick={async () => {
-              await deletePoll({ pollId, userId });
+              await deletePoll({ pollId });
               onDeleted?.();
             }}
             className="font-semibold text-red-500 underline"
