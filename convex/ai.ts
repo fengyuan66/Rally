@@ -5,6 +5,7 @@ import { Id } from "./_generated/dataModel";
 import { VENUES } from "./venues";
 import { MAX_OVERPASS_RADIUS_METERS } from "../lib/places";
 import { requireUserId } from "./identity";
+import { getWalkingRoute } from "./walking";
 
 // deepseek-ai/DeepSeek-R1 (GMI's documented example id) 404s on this
 // account's serverless endpoint. gemini-3.5-flash-lite is fast, cheap, and
@@ -105,7 +106,6 @@ Reply with ONLY a JSON object, no other text, matching exactly this shape:
   "lat": <that place's lat>,
   "lng": <that place's lng>,
   "leaveInMinutes": <integer 5-20>,
-  "walkMinutes": <integer 1-15, about the metres away above divided by 80>,
   "invitedUserIds": ["<one or more of the user ids above>"]
 }`;
 
@@ -140,7 +140,6 @@ Reply with ONLY a JSON object, no other text, matching exactly this shape:
       lat?: number;
       lng?: number;
       leaveInMinutes?: number;
-      walkMinutes?: number;
       invitedUserIds?: string[];
     };
     try {
@@ -176,6 +175,7 @@ Reply with ONLY a JSON object, no other text, matching exactly this shape:
       throw new Error(`GMI Cloud didn't invite anyone valid: ${content}`);
     }
 
+    const walking = await getWalkingRoute({ lat: args.lat, lng: args.lng }, { lat: plan.lat, lng: plan.lng });
     const notionId = await ctx.runMutation(internal.notions.createInternal, {
       title: plan.title,
       blurb: plan.blurb ?? "",
@@ -184,7 +184,7 @@ Reply with ONLY a JSON object, no other text, matching exactly this shape:
       lat: plan.lat,
       lng: plan.lng,
       leaveInMinutes: plan.leaveInMinutes ?? 10,
-      walkMinutes: plan.walkMinutes ?? 5,
+      walkMinutes: Math.max(1, Math.ceil(walking.durationSeconds / 60)),
       type: "private",
       origin: "ai",
       createdBy: userId,

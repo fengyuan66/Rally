@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
 import { api } from "@/convex/_generated/api";
@@ -12,8 +12,9 @@ import { ProfileEditor } from "@/components/ProfileEditor";
 import { NotionCard } from "@/components/NotionCard";
 import { CreateNotion } from "@/components/CreateNotion";
 import { JoinByName } from "@/components/JoinByName";
+import { MyNotionsPanel } from "@/components/MyNotionsPanel";
 import { Id } from "@/convex/_generated/dataModel";
-import type { MeetingPlacePick, NotionPin, PlacePin, StatusPin } from "@/components/RallyMap";
+import type { MeetingPlacePick, NotionPin, PlacePin, StatusPin, WalkingRoute } from "@/components/RallyMap";
 import {
   DEFAULT_PLACE_DISPLAY_RADIUS_METERS,
   MAX_PLACE_DISPLAY_RADIUS_METERS,
@@ -29,23 +30,39 @@ import {
   MIN_SEARCH_RADIUS_METERS,
   SEARCH_RADIUS_STEP_METERS,
 } from "@/lib/searchRadius";
+import { haversineMeters } from "@/convex/geo";
 
 // MapLibre touches `window` at import time, so it can't run on the server.
 const RallyMap = dynamic(() => import("@/components/RallyMap"), { ssr: false });
+const PLACE_QUERY_MOVE_THRESHOLD_METERS = 150;
 
 export default function Home() {
   const router = useRouter();
   const { userId } = useCurrentUser();
   const [location, setLocation] = useState<{ lat: number; lng: number } | null>(null);
+  // The blue pin follows every GPS reading, while the place query only moves
+  // after a meaningful change. This avoids rebuilding MapLibre's entire place
+  // source for normal GPS jitter.
+  const [placeQueryLocation, setPlaceQueryLocation] = useState<{
+    lat: number;
+    lng: number;
+  } | null>(null);
   const [searchRadiusMeters, setSearchRadiusMeters] = useState(DEFAULT_SEARCH_RADIUS_METERS);
-  const [mode, setMode] = useState<"down" | "discover" | "create">("down");
+  const [mode, setMode] = useState<"down" | "discover" | "mine" | "create">("down");
   const [showProfile, setShowProfile] = useState(false);
   const [showPlaces, setShowPlaces] = useState(true);
   const [meetingPlace, setMeetingPlace] = useState<MeetingPlacePick | null>(null);
   const [pickingMeetingPlace, setPickingMeetingPlace] = useState(false);
   const [selectedNotionId, setSelectedNotionId] = useState<Id<"notions"> | null>(null);
+  // Frozen when a pin is clicked: the route answers “how do I get there from
+  // where I was when I chose it?”, rather than moving while the route is in
+  // flight or while fresh browser location data arrives.
+  const [selectedRouteOrigin, setSelectedRouteOrigin] = useState<{ lat: number; lng: number } | null>(null);
   const [joiningSelectedNotion, setJoiningSelectedNotion] = useState(false);
   const joinNotion = useMutation(api.notions.join);
+  const getWalkingRoute = useAction(api.walking.route);
+  const [walkingRoute, setWalkingRoute] = useState<WalkingRoute | null>(null);
+  const [walkingRouteError, setWalkingRouteError] = useState<string | null>(null);
 
   const nearby = useQuery(
     api.statuses.nearby,
@@ -60,6 +77,44 @@ export default function Home() {
     selectedNotionId ? { notionId: selectedNotionId } : "skip",
   );
 
+  useEffect(() => {
+    if (!selectedRouteOrigin || !selectedNotion) {
+      setWalkingRoute(null);
+      setWalkingRouteError(null);
+      return;
+    }
+    let cancelled = false;
+    setWalkingRoute(null);
+    setWalkingRouteError(null);
+    void getWalkingRoute({
+      from: selectedRouteOrigin,
+      to: { lat: selectedNotion.notion.lat, lng: selectedNotion.notion.lng },
+    }).then((route) => {
+      if (!cancelled) setWalkingRoute(route);
+    }).catch((error) => {
+      if (!cancelled) {
+        const message = error instanceof Error ? error.message : "Could not calculate the walking route.";
+        setWalkingRouteError(message);
+        console.warn("Could not calculate walking route:", error);
+      }
+    });
+    return () => { cancelled = true; };
+  }, [selectedRouteOrigin?.lat, selectedRouteOrigin?.lng, selectedNotion?.notion.lat, selectedNotion?.notion.lng, getWalkingRoute]);
+
+  useEffect(() => {
+    if (!location) {
+      setPlaceQueryLocation(null);
+      return;
+    }
+    setPlaceQueryLocation((previous) =>
+      previous &&
+      haversineMeters(previous.lat, previous.lng, location.lat, location.lng) <
+        PLACE_QUERY_MOVE_THRESHOLD_METERS
+        ? previous
+        : location,
+    );
+  }, [location]);
+
   // The display can be wider than one provider request because it reads from
   // the shared, multi-tile cache filled below.
   const placeDisplayRadiusMeters = Math.min(
@@ -68,19 +123,24 @@ export default function Home() {
   );
   const places = useQuery(
     api.places.nearby,
-    location && showPlaces
-      ? { lat: location.lat, lng: location.lng, radiusMeters: placeDisplayRadiusMeters, limit: 400 }
+    placeQueryLocation && showPlaces
+      ? {
+          lat: placeQueryLocation.lat,
+          lng: placeQueryLocation.lng,
+          radiusMeters: placeDisplayRadiusMeters,
+          limit: 400,
+        }
       : "skip",
   );
 
   // Cache the tile under the user first, then queue its eight neighbours. A
-  // fixed tile has a seven-day Convex TTL, and serializing the queue avoids
+  // fixed tile has a 30-day Convex TTL, and serializing the queue avoids
   // a burst of Overpass requests when the map opens or the user moves.
   const ensurePlaces = useAction(api.places.ensureNearby);
   const requestedCellsRef = useRef(new Set<string>());
   useEffect(() => {
-    if (!location || !showPlaces) return;
-    const center = location;
+    if (!placeQueryLocation || !showPlaces) return;
+    const center = placeQueryLocation;
     let cancelled = false;
 
     async function fillTiles() {
@@ -109,19 +169,28 @@ export default function Home() {
     return () => {
       cancelled = true;
     };
-  }, [location, showPlaces, ensurePlaces]);
+  }, [placeQueryLocation, showPlaces, ensurePlaces]);
 
-  const placePins: PlacePin[] = (places ?? []).map((p) => ({
-    id: p._id,
-    lat: p.lat,
-    lng: p.lng,
-    name: p.name,
-    category: p.category,
-    address: p.address,
-    openingHours: p.openingHours,
-    website: p.website,
-    distanceMeters: p.distanceMeters,
-  }));
+  const lastPlacePinsRef = useRef<PlacePin[]>([]);
+  const placePins = useMemo<PlacePin[]>(() => {
+    if (!showPlaces) return [];
+    // Convex returns undefined while switching query arguments. Keeping the
+    // last successful result prevents an empty source from flashing onscreen.
+    if (places === undefined) return lastPlacePinsRef.current;
+    const next = places.map((p) => ({
+      id: p._id,
+      lat: p.lat,
+      lng: p.lng,
+      name: p.name,
+      category: p.category,
+      address: p.address,
+      openingHours: p.openingHours,
+      website: p.website,
+      distanceMeters: p.distanceMeters,
+    }));
+    lastPlacePinsRef.current = next;
+    return next;
+  }, [places, showPlaces]);
 
   const statusPins: StatusPin[] = (nearby ?? [])
     .filter((n) => n.user)
@@ -152,8 +221,13 @@ export default function Home() {
         statuses={statusPins}
         notions={notionPins}
         places={placePins}
-        onLocate={(lat, lng) => setLocation({ lat, lng })}
-        onNotionClick={(id) => setSelectedNotionId(id as Id<"notions">)}
+        onLocate={setLocation}
+        onNotionClick={(id) => {
+          setSelectedNotionId(id as Id<"notions">);
+          setSelectedRouteOrigin(location ? { ...location } : null);
+          setWalkingRouteError(location ? null : "Waiting for your location before calculating a route.");
+        }}
+        walkingRoute={walkingRoute}
         pickingMeetingPlace={mode === "create" && pickingMeetingPlace}
         onMeetingPlacePick={(place) => {
           setMeetingPlace(place);
@@ -224,7 +298,11 @@ export default function Home() {
           {selectedNotion && (
             <div className="relative">
               <button
-                onClick={() => setSelectedNotionId(null)}
+                onClick={() => {
+                  setSelectedNotionId(null);
+                  setSelectedRouteOrigin(null);
+                  setWalkingRouteError(null);
+                }}
                 className="absolute right-2 top-2 z-10 rounded-full px-2 py-1 text-sm text-neutral-500 hover:bg-neutral-100"
                 aria-label="Close Notion preview"
               >
@@ -236,7 +314,8 @@ export default function Home() {
                 placeName={selectedNotion.notion.placeName}
                 memberNames={selectedNotion.members.filter((m) => m.userId !== userId).map((m) => m.user?.name ?? "someone")}
                 leaveInMinutes={selectedNotion.notion.leaveInMinutes}
-                walkMinutes={selectedNotion.notion.walkMinutes}
+                walkMinutes={walkingRoute ? Math.max(1, Math.ceil(walkingRoute.durationSeconds / 60)) : null}
+                walkingRouteError={walkingRouteError}
                 onJoin={handleJoinSelectedNotion}
                 joining={joiningSelectedNotion}
               />
@@ -261,6 +340,14 @@ export default function Home() {
                 Discover
               </button>
               <button
+                onClick={() => setMode("mine")}
+                className={`flex-1 py-1.5 text-xs font-semibold ${
+                  mode === "mine" ? "bg-blue-600 text-white" : "text-neutral-600"
+                }`}
+              >
+                My Notions
+              </button>
+              <button
                 onClick={() => setMode("create")}
                 className={`flex-1 py-1.5 text-sm font-semibold ${
                   mode === "create" ? "bg-violet-600 text-white" : "text-neutral-600"
@@ -283,6 +370,7 @@ export default function Home() {
               </div>
             </div>
           )}
+          {userId && mode === "mine" && <MyNotionsPanel />}
           {userId && mode === "create" && (
             <CreateNotion
               location={location}

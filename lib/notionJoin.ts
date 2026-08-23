@@ -43,14 +43,6 @@ export function inviteUrl(origin: string, code: string): string {
   return `${origin.replace(/\/$/, "")}/join/${code}`;
 }
 
-// Average walking pace, ~4.9 km/h — deliberately conservative, because the
-// number shows up as "an 8-minute walk" in the room and on the map card.
-const WALK_METERS_PER_MINUTE = 82;
-
-export function walkMinutesFor(meters: number): number {
-  return Math.max(1, Math.round(meters / WALK_METERS_PER_MINUTE));
-}
-
 /**
  * "Leave in" is what the map card shows, and the RALLY form collects a real
  * start time instead. Derive one from the other so a hand-made Notion reads

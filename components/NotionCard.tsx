@@ -6,7 +6,8 @@ interface NotionCardProps {
   placeName: string;
   memberNames: string[];
   leaveInMinutes: number;
-  walkMinutes: number;
+  walkMinutes: number | null;
+  walkingRouteError?: string | null;
   onJoin: () => void;
   joining?: boolean;
 }
@@ -18,6 +19,7 @@ export function NotionCard({
   memberNames,
   leaveInMinutes,
   walkMinutes,
+  walkingRouteError,
   onJoin,
   joining,
 }: NotionCardProps) {
@@ -30,8 +32,9 @@ export function NotionCard({
         You + {memberNames.join(" + ")}
       </p>
       <p className="mt-1 text-sm text-neutral-500">
-        {placeName} · leave in {leaveInMinutes} min · {walkMinutes}-min walk
+        {placeName} · leave in {leaveInMinutes} min · {walkMinutes === null ? walkingRouteError ? "walking route unavailable" : "calculating walking route…" : `${walkMinutes}-min walk`}
       </p>
+      {walkingRouteError && <p className="mt-1 text-xs text-amber-700">{walkingRouteError}</p>}
       <button
         onClick={onJoin}
         disabled={joining}

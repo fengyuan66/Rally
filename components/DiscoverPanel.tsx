@@ -23,6 +23,8 @@ export function DiscoverPanel({ location, radiusMeters }: DiscoverPanelProps) {
     api.notions.open,
     location ? { lat: location.lat, lng: location.lng, radiusMeters } : "skip",
   );
+  const myNotions = useQuery(api.notions.mine);
+  const joinedNotionIds = new Set((myNotions ?? []).map(({ notion }) => notion._id));
 
   const notions = (openNotions ?? []).filter(
     (n) => activeMoods.size === 0 || activeMoods.has(n.mood as MoodId),
@@ -78,15 +80,21 @@ export function DiscoverPanel({ location, radiusMeters }: DiscoverPanelProps) {
             <p className="font-semibold">{n.title}</p>
             <p className="text-sm text-neutral-600">{n.blurb}</p>
             <p className="mt-1 text-xs text-neutral-500">
-              {n.placeName} · {n.walkMinutes} min walk
+              {n.placeName} · select its map pin for walking directions
             </p>
-            <button
-              onClick={() => handleJoin(n._id)}
-              disabled={joiningId === n._id}
-              className="mt-2 w-full rounded-xl bg-blue-600 py-2 font-semibold text-white disabled:opacity-50"
-            >
-              {joiningId === n._id ? "Joining…" : "JOIN"}
-            </button>
+            {joinedNotionIds.has(n._id) ? (
+              <p className="mt-2 w-full rounded-xl bg-emerald-600/65 py-2 text-center font-semibold text-white">
+                You&apos;re in!
+              </p>
+            ) : (
+              <button
+                onClick={() => handleJoin(n._id)}
+                disabled={joiningId === n._id}
+                className="mt-2 w-full rounded-xl bg-blue-600 py-2 font-semibold text-white disabled:opacity-50"
+              >
+                {joiningId === n._id ? "Joining…" : "JOIN"}
+              </button>
+            )}
           </div>
         ))}
       </div>

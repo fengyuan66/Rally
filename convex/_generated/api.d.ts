@@ -31,6 +31,7 @@ import type * as tripPlanner from "../tripPlanner.js";
 import type * as users from "../users.js";
 import type * as venues from "../venues.js";
 import type * as votes from "../votes.js";
+import type * as walking from "../walking.js";
 
 import type {
   ApiFromModules,
@@ -62,6 +63,7 @@ declare const fullApi: ApiFromModules<{
   users: typeof users;
   venues: typeof venues;
   votes: typeof votes;
+  walking: typeof walking;
 }>;
 
 /**

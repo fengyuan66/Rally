@@ -212,7 +212,7 @@ async function insertNotion(
 export const open = query({
   args: { lat: v.number(), lng: v.number(), radiusMeters: v.number() },
   handler: async (ctx, args) => {
-    await requireUserId(ctx);
+    const userId = await requireUserId(ctx);
     const candidates = await ctx.db
       .query("notions")
       .withIndex("by_state", (q) => q.eq("state", "open"))
@@ -220,13 +220,40 @@ export const open = query({
 
     return (
       candidates
-        // A private Notion is reached by its invite link or by its name and
-        // password (plan.md 3.2 and 3.3), never by browsing the map. Its own
-        // members already hold a link to it.
-        .filter((n) => n.type !== "private")
-        .filter((n) => haversineMeters(args.lat, args.lng, n.lat, n.lng) <= args.radiusMeters)
+        // A private Notion never appears in public discovery. Its owner still
+        // sees it on their map, even outside the usual nearby-radius rule, so
+        // it remains easy to get back to the room they created.
+        .filter((n) => n.type !== "private" || n.createdBy === userId)
+        .filter(
+          (n) =>
+            (n.type === "private" && n.createdBy === userId) ||
+            haversineMeters(args.lat, args.lng, n.lat, n.lng) <= args.radiusMeters,
+        )
         .map(publicNotion)
     );
+  },
+});
+
+/** Every open or closed Notion the caller currently belongs to. */
+export const mine = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await requireUserId(ctx);
+    const memberships = await ctx.db
+      .query("members")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .take(100);
+
+    const rows = await Promise.all(
+      memberships.map(async (membership) => {
+        const notion = await ctx.db.get(membership.notionId);
+        return notion ? { notion: publicNotion(notion), role: membership.role } : null;
+      }),
+    );
+
+    return rows
+      .filter((row): row is NonNullable<typeof row> => row !== null)
+      .sort((a, b) => b.notion.createdAt - a.notion.createdAt);
   },
 });
 
@@ -289,7 +316,7 @@ export const join = mutation({
     // A private Notion has no open door: use the invite link or the name and
     // password. Members and people invited at creation fall through to the
     // rejoin path above.
-    if (!alreadyIn && notion.type === "private") {
+    if (!alreadyIn && notion.type === "private" && notion.createdBy !== userId) {
       throw new Error("This Notion is private. Use its invite link or its join password.");
     }
 
@@ -362,7 +389,7 @@ export const joinByInvite = mutation({
 
     // The password is the door, not a lock the room keeps re-checking: a
     // member following their own link back in is not asked again.
-    if (!alreadyIn && notion.joinPassword) {
+    if (!alreadyIn && notion.joinPassword && notion.createdBy !== userId) {
       const digest = hashJoinPassword(password ?? "", notion.joinPassword.salt);
       if (!digestsMatch(digest, notion.joinPassword.hash)) {
         throw new Error("Wrong password for this Notion");
@@ -476,5 +503,51 @@ export const close = mutation({
     // Closing the Notion is what settles the no-show question, so a member who
     // arrived late still counts as arrived.
     await markNoShows(ctx, notionId);
+  },
+});
+
+/**
+ * Leave a Notion without cancelling it. The owner has to nominate an existing
+ * member first, so every open room continues to have exactly one owner.
+ */
+export const leave = mutation({
+  args: {
+    notionId: v.id("notions"),
+    transferToUserId: v.optional(v.id("users")),
+  },
+  handler: async (ctx, { notionId, transferToUserId }) => {
+    const userId = await requireUserId(ctx);
+    const membership = await ctx.db
+      .query("members")
+      .withIndex("by_notion_and_user", (q) => q.eq("notionId", notionId).eq("userId", userId))
+      .unique();
+    if (!membership) throw new Error("You are not a member of this Notion");
+
+    const notion = await ctx.db.get(notionId);
+    if (!notion) throw new Error("Notion not found");
+
+    if (notion.createdBy === userId) {
+      if (!transferToUserId) {
+        throw new Error("Choose another member to transfer ownership before leaving");
+      }
+      if (transferToUserId === userId) {
+        throw new Error("Transfer ownership to another member before leaving");
+      }
+
+      const successor = await ctx.db
+        .query("members")
+        .withIndex("by_notion_and_user", (q) =>
+          q.eq("notionId", notionId).eq("userId", transferToUserId),
+        )
+        .unique();
+      if (!successor) {
+        throw new Error("Ownership can only be transferred to a current member");
+      }
+
+      await ctx.db.patch(notionId, { createdBy: transferToUserId });
+      await ctx.db.patch(successor._id, { role: "owner" });
+    }
+
+    await ctx.db.delete(membership._id);
   },
 });

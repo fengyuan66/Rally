@@ -5,10 +5,10 @@ import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { PLACE_CATEGORY_COLORS, PLACE_FALLBACK_COLOR, categoryById } from "@/lib/places";
 
-// Downtown Victoria, BC — used when geolocation is denied or
-// unavailable, so the map always has something to show. Keep in sync with
-// convex/venues.ts.
-export const FALLBACK_CENTER = { lat: 48.4284, lng: -123.3656 };
+// A neutral initial view while the browser asks for location permission. This
+// is deliberately not a city-specific fallback: an approximate map view must
+// never be presented as the user's location.
+export const INITIAL_MAP_CENTER = { lat: 20, lng: 0 };
 
 export interface StatusPin {
   id: string;
@@ -43,6 +43,12 @@ export interface MeetingPlacePick {
   lat: number;
   lng: number;
   name: string;
+}
+
+export interface WalkingRoute {
+  coordinates: number[][];
+  distanceMeters: number;
+  durationSeconds: number;
 }
 
 const NOTION_COLOR: Record<NotionPin["type"], string> = {
@@ -133,16 +139,13 @@ function circlePolygon(centerLat: number, centerLng: number, radiusM: number, st
   };
 }
 
-// Average walking speed used for the ETA label (~5 km/h).
-const WALK_SPEED_M_PER_S = 1.39;
-
 function formatDistance(m: number): string {
   return m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
 }
 
-function formatEtaLabel(distanceM: number): string {
-  const minutes = Math.max(1, Math.round(distanceM / WALK_SPEED_M_PER_S / 60));
-  return `${formatDistance(distanceM)} · ${minutes} min walk`;
+function formatRouteLabel(route: WalkingRoute): string {
+  const minutes = Math.max(1, Math.ceil(route.durationSeconds / 60));
+  return `${formatDistance(route.distanceMeters)} · ${minutes} min walk`;
 }
 
 function placesGeoJson(places: PlacePin[]) {
@@ -164,6 +167,16 @@ function placesGeoJson(places: PlacePin[]) {
   };
 }
 
+// Distance changes with GPS jitter, but it does not alter a dot's rendered
+// position or appearance. Deliberately exclude it so a new query result with
+// the same POIs does not make MapLibre replace the entire source.
+function placeSourceSignature(places: PlacePin[]) {
+  return places
+    .map((p) => [p.id, p.lat, p.lng, p.name, p.category, p.address ?? "", p.openingHours ?? "", p.website ?? ""].join("\u001f"))
+    .sort()
+    .join("\u001e");
+}
+
 // OSM names, addresses and URLs are third-party strings: build the popup with
 // textContent and vet the link's protocol rather than interpolating any of it
 // into HTML.
@@ -183,7 +196,7 @@ function placePopupElement(props: Record<string, unknown>): HTMLElement {
   meta.className = "text-xs text-neutral-500";
   meta.textContent = [
     category ? `${category.emoji} ${category.label}` : str("category"),
-    distance === null ? "" : formatEtaLabel(distance),
+    distance === null ? "" : formatDistance(distance),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -225,14 +238,14 @@ interface RallyMapProps {
   notions: NotionPin[];
   /** Real venues from the OSM cache, drawn as a dot layer under the pins. */
   places?: PlacePin[];
-  onLocate: (lat: number, lng: number) => void;
+  onLocate: (location: { lat: number; lng: number } | null) => void;
   onNotionClick?: (id: string) => void;
   /** Radius (meters) of the draggable radius-selector circle around "you are here". Omit/undefined to hide it. */
   radiusMeters?: number;
   /** Called with the new radius (meters) when the user drags the radius handle. */
   onRadiusChange?: (meters: number) => void;
-  /** Notion to draw a straight route/ETA line to from "you are here". Omit/null to hide it. */
-  selectedNotion?: NotionPin | null;
+  /** Actual walking route for the selected Notion. Null/omitted hides it. */
+  walkingRoute?: WalkingRoute | null;
   /** Enables Shift+click place selection for the manual Notion creator. */
   pickingMeetingPlace?: boolean;
   onMeetingPlacePick?: (place: MeetingPlacePick) => void;
@@ -253,7 +266,7 @@ export default function RallyMap({
   onNotionClick,
   radiusMeters,
   onRadiusChange,
-  selectedNotion,
+  walkingRoute,
   pickingMeetingPlace,
   onMeetingPlacePick,
   checkInGeofence,
@@ -277,10 +290,11 @@ export default function RallyMap({
   const placesRef = useRef(places);
   placesRef.current = places;
   const placePopupRef = useRef<maplibregl.Popup | null>(null);
+  const placeSourceSignatureRef = useRef<string | null>(null);
   const radiusMetersRef = useRef(radiusMeters);
   radiusMetersRef.current = radiusMeters;
-  const selectedNotionRef = useRef(selectedNotion);
-  selectedNotionRef.current = selectedNotion;
+  const walkingRouteRef = useRef(walkingRoute);
+  walkingRouteRef.current = walkingRoute;
   const pickingMeetingPlaceRef = useRef(pickingMeetingPlace);
   pickingMeetingPlaceRef.current = pickingMeetingPlace;
   const onMeetingPlacePickRef = useRef(onMeetingPlacePick);
@@ -359,13 +373,14 @@ export default function RallyMap({
     });
   };
 
-  // Renders the straight route line + ETA label from `center` to `notion`.
-  const renderRoute = (map: maplibregl.Map, center: { lat: number; lng: number } | null, notion: NotionPin | null | undefined) => {
+  // Renders the provider's pedestrian path and ETA. No straight-line fallback:
+  // a missing route is more honest than a guessed walk through buildings.
+  const renderRoute = (map: maplibregl.Map, route: WalkingRoute | null | undefined) => {
     if (!map.isStyleLoaded()) return;
     const source = map.getSource(ROUTE_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
     if (!source) return;
 
-    if (!center || !notion) {
+    if (!route || route.coordinates.length < 2) {
       source.setData({ type: "FeatureCollection", features: [] });
       routeLabelRef.current?.remove();
       routeLabelRef.current = null;
@@ -380,30 +395,26 @@ export default function RallyMap({
           properties: {},
           geometry: {
             type: "LineString",
-            coordinates: [
-              [center.lng, center.lat],
-              [notion.lng, notion.lat],
-            ],
+            coordinates: route.coordinates,
           },
         },
       ],
     });
 
-    const distanceM = haversineMeters(center.lat, center.lng, notion.lat, notion.lng);
-    const midLat = (center.lat + notion.lat) / 2;
-    const midLng = (center.lng + notion.lng) / 2;
+    const midpoint = route.coordinates[Math.floor(route.coordinates.length / 2)];
+    if (!midpoint) return;
 
     if (!routeLabelRef.current) {
       const el = document.createElement("div");
       el.className =
         "rounded-full bg-white px-2 py-0.5 text-xs font-medium text-neutral-800 shadow border border-neutral-200 whitespace-nowrap pointer-events-none";
       routeLabelRef.current = new maplibregl.Marker({ element: el, anchor: "center" })
-        .setLngLat([midLng, midLat])
+        .setLngLat([midpoint[0], midpoint[1]])
         .addTo(map);
     } else {
-      routeLabelRef.current.setLngLat([midLng, midLat]);
+      routeLabelRef.current.setLngLat([midpoint[0], midpoint[1]]);
     }
-    routeLabelRef.current.getElement().textContent = formatEtaLabel(distanceM);
+    routeLabelRef.current.getElement().textContent = formatRouteLabel(route);
   };
 
   // Map init + geolocation. Runs once.
@@ -422,8 +433,8 @@ export default function RallyMap({
     const map = new maplibregl.Map({
       container: containerRef.current,
       style,
-      center: [FALLBACK_CENTER.lng, FALLBACK_CENTER.lat],
-      zoom: 15,
+      center: [INITIAL_MAP_CENTER.lng, INITIAL_MAP_CENTER.lat],
+      zoom: 2,
     });
     map.addControl(new maplibregl.NavigationControl(), "top-right");
     mapRef.current = map;
@@ -441,25 +452,29 @@ export default function RallyMap({
         youMarkerRef.current.setLngLat([lng, lat]);
       } else {
         const el = document.createElement("div");
-        // A diamond is intentionally distinct from the circular Notion,
-        // presence, and venue dots around it.
-        el.className = "h-5 w-5 rotate-45 rounded-sm border-2 border-white bg-blue-600 shadow cursor-grab";
+        // A conventional blue drop-pin is deliberately unlike the round
+        // Notion, presence, and venue dots. It uses inline SVG rather than a
+        // rotated CSS square, which can disappear inside MapLibre's marker
+        // wrapper when its transforms are composed.
+        el.className = "h-10 w-8 cursor-grab drop-shadow-md";
         el.setAttribute("aria-label", "Your location");
+        el.setAttribute("role", "img");
+        el.innerHTML = `<svg viewBox="0 0 32 40" class="h-full w-full" aria-hidden="true"><path d="M16 1C8.7 1 3 6.7 3 14c0 9.8 13 25 13 25S29 23.8 29 14C29 6.7 23.3 1 16 1Z" fill="#2563eb" stroke="#ffffff" stroke-width="3"/><circle cx="16" cy="14" r="4.5" fill="#ffffff"/></svg>`;
         const marker = new maplibregl.Marker({ element: el, draggable: true }).setLngLat([lng, lat]).addTo(map);
         marker.on("dragend", () => {
           const pos = marker.getLngLat();
           youLocationRef.current = { lat: pos.lat, lng: pos.lng };
-          onLocateRef.current(pos.lat, pos.lng);
+          onLocateRef.current({ lat: pos.lat, lng: pos.lng });
           if (mapLoadedRef.current) {
             renderRadiusCircle(map, youLocationRef.current, radiusMetersRef.current);
-            renderRoute(map, youLocationRef.current, selectedNotionRef.current);
+            renderRoute(map, walkingRouteRef.current);
           }
         });
         youMarkerRef.current = marker;
       }
       if (mapLoadedRef.current) {
         renderRadiusCircle(map, youLocationRef.current, radiusMetersRef.current);
-        renderRoute(map, youLocationRef.current, selectedNotionRef.current);
+        renderRoute(map, walkingRouteRef.current);
       }
     };
 
@@ -481,7 +496,7 @@ export default function RallyMap({
       }
       if (!e.originalEvent.ctrlKey) return;
       placeYouMarker(e.lngLat.lat, e.lngLat.lng);
-      onLocateRef.current(e.lngLat.lat, e.lngLat.lng);
+      onLocateRef.current({ lat: e.lngLat.lat, lng: e.lngLat.lng });
     });
 
     map.on("load", () => {
@@ -665,34 +680,44 @@ export default function RallyMap({
       });
       const placesSource = map.getSource(PLACES_SOURCE_ID) as maplibregl.GeoJSONSource;
       placesSource.setData(placesGeoJson(placesRef.current ?? []));
+      placeSourceSignatureRef.current = placeSourceSignature(placesRef.current ?? []);
       renderRadiusCircle(map, youLocationRef.current, radiusMetersRef.current);
-      renderRoute(map, youLocationRef.current, selectedNotionRef.current);
+      renderRoute(map, walkingRouteRef.current);
       renderGeofence(map, checkInGeofenceRef.current);
     });
 
-    if (typeof navigator !== "undefined" && navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          const { latitude, longitude } = pos.coords;
-          map.setCenter([longitude, latitude]);
-          placeYouMarker(latitude, longitude);
-          onLocateRef.current(latitude, longitude);
-        },
-        () => {
-          placeYouMarker(FALLBACK_CENTER.lat, FALLBACK_CENTER.lng);
-          onLocateRef.current(FALLBACK_CENTER.lat, FALLBACK_CENTER.lng);
-        },
-        { enableHighAccuracy: true, timeout: 5000 },
-      );
-    } else {
-      placeYouMarker(FALLBACK_CENTER.lat, FALLBACK_CENTER.lng);
-      onLocateRef.current(FALLBACK_CENTER.lat, FALLBACK_CENTER.lng);
-    }
+    let hasLocated = false;
+    const geolocationWatchId =
+      typeof navigator !== "undefined" && navigator.geolocation
+        ? navigator.geolocation.watchPosition(
+            (pos) => {
+              const { latitude, longitude } = pos.coords;
+              // Follow the user only for the initial fix. Later GPS readings
+              // keep the blue pin accurate without stealing a map view the
+              // person has panned to deliberately.
+              if (!hasLocated) {
+                map.easeTo({ center: [longitude, latitude], zoom: 15 });
+                hasLocated = true;
+              }
+              placeYouMarker(latitude, longitude);
+              onLocateRef.current({ lat: latitude, lng: longitude });
+            },
+            () => {
+              // Do not substitute Victoria (or any other city) for a denied
+              // location. Retain a previously good GPS fix if one exists.
+              if (!hasLocated) onLocateRef.current(null);
+            },
+            { enableHighAccuracy: true, maximumAge: 15_000, timeout: 10_000 },
+          )
+        : null;
+
+    if (geolocationWatchId === null) onLocateRef.current(null);
 
     return () => {
       mapLoadedRef.current = false;
       placePopupRef.current?.remove();
       placePopupRef.current = null;
+      if (geolocationWatchId !== null) navigator.geolocation.clearWatch(geolocationWatchId);
       resizeObserver.disconnect();
       map.remove();
       mapRef.current = null;
@@ -720,7 +745,10 @@ export default function RallyMap({
     const map = mapRef.current;
     if (!map || !mapLoadedRef.current) return;
     const source = map.getSource(PLACES_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+    const signature = placeSourceSignature(places ?? []);
+    if (signature === placeSourceSignatureRef.current) return;
     source?.setData(placesGeoJson(places ?? []));
+    if (source) placeSourceSignatureRef.current = signature;
     // A popup left open over a dot that just disappeared would be a lie.
     if ((places ?? []).length === 0) {
       placePopupRef.current?.remove();
@@ -759,13 +787,13 @@ export default function RallyMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [radiusMeters]);
 
-  // Route/ETA line — redraw whenever the caller changes `selectedNotion`.
+  // Route/ETA line — redraw whenever real pedestrian directions arrive.
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapLoadedRef.current) return;
-    renderRoute(map, youLocationRef.current, selectedNotion ?? null);
+    renderRoute(map, walkingRoute ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedNotion]);
+  }, [walkingRoute]);
 
   // Check-in geofence ring — redraw whenever the caller changes it.
   useEffect(() => {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useMutation } from "convex/react";
+import { useAction, useMutation } from "convex/react";
 import { useRouter } from "next/navigation";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
@@ -17,7 +17,6 @@ import {
   clampMemberCap,
   isValidJoinPassword,
   leaveInMinutesFor,
-  walkMinutesFor,
 } from "@/lib/notionJoin";
 import { haversineMeters } from "@/convex/geo";
 import type { MeetingPlacePick } from "@/components/RallyMap";
@@ -61,6 +60,7 @@ export function CreateNotion({
   // and this read is only to disable the Public option before the round trip.
   const { user } = useCurrentUser();
   const createNotion = useMutation(api.notions.create);
+  const getWalkingRoute = useAction(api.walking.route);
 
   const [title, setTitle] = useState("");
   const [blurb, setBlurb] = useState("");
@@ -74,6 +74,8 @@ export function CreateNotion({
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [createdId, setCreatedId] = useState<Id<"notions"> | null>(null);
+  const [walkingRoute, setWalkingRoute] = useState<{ durationSeconds: number } | null>(null);
+  const [routeError, setRouteError] = useState<string | null>(null);
 
   const canCreatePublic = user?.idVerified === true;
 
@@ -103,10 +105,28 @@ export function CreateNotion({
   // fallback when the user skips the lookup.
   const meetingLat = place?.lat ?? location?.lat ?? null;
   const meetingLng = place?.lng ?? location?.lng ?? null;
-  const walkMinutes =
-    location && place
-      ? walkMinutesFor(haversineMeters(location.lat, location.lng, place.lat, place.lng))
-      : 5;
+  const walkMinutes = walkingRoute ? Math.max(1, Math.ceil(walkingRoute.durationSeconds / 60)) : null;
+
+  // A real route is recalculated whenever either endpoint changes. The route
+  // is intentionally not approximated while this request is loading.
+  useEffect(() => {
+    if (!location || !place) {
+      setWalkingRoute(null);
+      setRouteError(null);
+      return;
+    }
+    let cancelled = false;
+    setWalkingRoute(null);
+    setRouteError(null);
+    void getWalkingRoute({ from: location, to: { lat: place.lat, lng: place.lng } })
+      .then((route) => {
+        if (!cancelled) setWalkingRoute(route);
+      })
+      .catch((cause) => {
+        if (!cancelled) setRouteError(cause instanceof Error ? cause.message : "Couldn’t calculate a walking route.");
+      });
+    return () => { cancelled = true; };
+  }, [location?.lat, location?.lng, place?.lat, place?.lng, getWalkingRoute]);
 
   async function handleCreate() {
     if (meetingLat === null || meetingLng === null) {
@@ -115,6 +135,10 @@ export function CreateNotion({
     }
     if (!title.trim()) {
       setError("Give your Notion a title.");
+      return;
+    }
+    if (place && !walkMinutes) {
+      setError(routeError ?? "Calculating the walking route…");
       return;
     }
     const startsAt = startsAtLocal ? new Date(startsAtLocal).getTime() : NaN;
@@ -137,8 +161,10 @@ export function CreateNotion({
         placeName: place?.name || "Meet at the map location",
         lat: meetingLat,
         lng: meetingLng,
-        leaveInMinutes: startsAtLocal ? leaveInMinutesFor(startsAt, walkMinutes) : 30,
-        walkMinutes,
+        leaveInMinutes: startsAtLocal ? leaveInMinutesFor(startsAt, walkMinutes ?? 0) : 30,
+        // The form only enables creation after routing succeeds, so this is a
+        // provider-calculated duration rather than a straight-line guess.
+        walkMinutes: walkMinutes ?? 0,
         type,
         origin: "user",
         invitedUserIds: [],
@@ -240,8 +266,12 @@ export function CreateNotion({
           />
           <p className="mt-1 text-xs text-neutral-500">
             {place
-              ? `About a ${walkMinutes}-minute walk from you.`
-              : "Add a place above and Rally works out the walk."}
+              ? routeError
+                ? routeError
+                : walkMinutes
+                  ? `${walkMinutes}-minute walking route from you.`
+                  : "Calculating the walking route…"
+              : "Add a place above and Rally calculates the walking route."}
           </p>
         </div>
 
@@ -325,7 +355,7 @@ export function CreateNotion({
         {error && <p className="text-sm text-red-600">{error}</p>}
         <button
           onClick={handleCreate}
-          disabled={creating || (meetingLat === null && !place)}
+          disabled={creating || (meetingLat === null && !place) || (Boolean(place) && !walkMinutes)}
           className="w-full rounded-xl bg-violet-600 py-2 font-semibold text-white disabled:opacity-50"
         >
           {creating

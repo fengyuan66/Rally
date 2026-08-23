@@ -1,8 +1,8 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { use, useState } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { use, useEffect, useState } from "react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
@@ -16,7 +16,8 @@ import { TripPlanner } from "@/components/TripPlanner";
 import { ReviewPanel } from "@/components/ReviewPanel";
 import { CheckInPanel } from "@/components/CheckInPanel";
 import { InvitePanel } from "@/components/InvitePanel";
-import type { NotionPin, StatusPin } from "@/components/RallyMap";
+import { LeaveNotion } from "@/components/LeaveNotion";
+import type { NotionPin, StatusPin, WalkingRoute } from "@/components/RallyMap";
 
 const RallyMap = dynamic(() => import("@/components/RallyMap"), { ssr: false });
 
@@ -44,6 +45,7 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
   const [sidebarWidth, setSidebarWidth] = useState(390);
   const [draft, setDraft] = useState("");
   const [tab, setTab] = useState<TabId | null>(null);
+  const [walkingRoute, setWalkingRoute] = useState<WalkingRoute | null>(null);
 
   const data = useQuery(api.notions.get, { notionId });
   const { userId } = useCurrentUser();
@@ -53,6 +55,7 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
     data && userId ? data.members.some((m) => m.userId === userId) : false;
   const messages = useQuery(api.messages.list, isMember ? { notionId } : "skip");
   const joinNotion = useMutation(api.notions.join);
+  const getWalkingRoute = useAction(api.walking.route);
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
   const nearby = useQuery(
@@ -67,6 +70,24 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
   const close = useMutation(api.notions.close);
   // Member-only on the server, so it waits on the same gate the tools do.
   const geofence = useQuery(api.checkins.geofence, isMember ? { notionId } : "skip");
+
+  useEffect(() => {
+    if (!location || !data) {
+      setWalkingRoute(null);
+      return;
+    }
+    let cancelled = false;
+    setWalkingRoute(null);
+    void getWalkingRoute({
+      from: location,
+      to: { lat: data.notion.lat, lng: data.notion.lng },
+    }).then((route) => {
+      if (!cancelled) setWalkingRoute(route);
+    }).catch((error) => {
+      console.warn("Could not calculate walking route:", error);
+    });
+    return () => { cancelled = true; };
+  }, [location?.lat, location?.lng, data?.notion.lat, data?.notion.lng, getWalkingRoute]);
 
   if (data === undefined || !userId) {
     return <main className="flex h-dvh items-center justify-center">Loading…</main>;
@@ -176,11 +197,11 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
         <RallyMap
           statuses={statusPins}
           notions={notionPins}
-          onLocate={(lat, lng) => setLocation({ lat, lng })}
+          onLocate={setLocation}
           onNotionClick={(clickedId) => {
             if (clickedId !== notionId) router.push(`/notion/${clickedId}`);
           }}
-          selectedNotion={{ id: notionId, lat: notion.lat, lng: notion.lng, title: notion.title, type: notion.type }}
+          walkingRoute={walkingRoute}
           checkInGeofence={notion.state !== "closed" ? geofence ?? null : null}
         />
         {!sidebarOpen && (
@@ -214,7 +235,7 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
           <header className="mt-3">
             <h1 className="text-xl font-bold">{mood?.emoji} {notion.title}</h1>
             <p className="text-neutral-600">{notion.blurb}</p>
-            <p className="mt-1 text-sm text-neutral-500">{notion.placeName}{notion.placeAddress ? ` · ${notion.placeAddress}` : ""} · leave in {notion.leaveInMinutes} min · {notion.walkMinutes}-min walk</p>
+            <p className="mt-1 text-sm text-neutral-500">{notion.placeName}{notion.placeAddress ? ` · ${notion.placeAddress}` : ""} · leave in {notion.leaveInMinutes} min · {walkingRoute ? `${Math.max(1, Math.ceil(walkingRoute.durationSeconds / 60))}-min walk` : "calculating walking route…"}</p>
             {notion.startsAt !== undefined && (
               <p className="mt-1 text-sm text-neutral-500">🕒 {new Date(notion.startsAt).toLocaleString()}</p>
             )}
@@ -261,6 +282,12 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
             </div>
           )}
 
+          <LeaveNotion
+            notionId={notionId}
+            isOwner={isOwner}
+            members={members}
+            currentUserId={currentUserId}
+          />
           {isOwner && !isClosed && <button onClick={handleClose} className="mt-3 w-full rounded-lg border border-red-300 py-2 text-sm font-semibold text-red-600">Close this Notion</button>}
         </aside>
       )}

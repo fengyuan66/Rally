@@ -217,7 +217,7 @@ export const DEFAULT_PLACE_DISPLAY_RADIUS_METERS = 25_000;
 export const MAX_PLACE_DISPLAY_RADIUS_METERS = 25_000;
 export const MAX_OVERPASS_RESULTS = 400;
 export const OVERPASS_TIMEOUT_SECONDS = 60;
-export const PLACE_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export const PLACE_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 // A fetch that came back empty is usually a busy endpoint or a bad query,
 // not a genuinely place-free area, so it expires quickly.
 export const PLACE_EMPTY_CACHE_TTL_MS = 60 * 60 * 1000;
