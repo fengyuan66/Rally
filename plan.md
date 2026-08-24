@@ -178,6 +178,8 @@ The board does not set a build order. This order is this document's own suggesti
 
 Section 4 gives the order of the work. This section gives the milestones. Each milestone has a definition of done. Do the milestones in order. A milestone is complete only when its definition of done is true — not when its code is written.
 
+**Status as of 2026-08-23.** M0 through M4 are built and meet their definition of done. M5 is started but not complete — see its section below for exactly what shipped and what is still open. Status markers (✅ / 🚧 / ⬜) are added to each milestone heading; the prose under each one is unchanged from the original plan except where a status note is added.
+
 ### Locked stack decisions
 
 These decisions are made. Do not revisit them without a reason recorded here.
@@ -195,41 +197,62 @@ These decisions are made. Do not revisit them without a reason recorded here.
 
 **Key safety.** The GMI Cloud key is a server key. It lives in the Convex environment, not in `.env.local` and never in client code. The MapTiler key is a public key and can go in `.env.local`.
 
-### M0 — Scaffold
+### M0 — Scaffold ✅ done
 
 Set up the project: Next.js, TypeScript, Tailwind, Convex, and MapLibre. Put a full-screen map on the home screen. Center the map on the user's location, with a fixed fallback center if the browser refuses.
 
 *Done when:* `npm run dev` shows a full-screen map, and `npx convex dev` connects without an error.
 
-### M1 — Core loop
+### M1 — Core loop ✅ done
 
 Build the CONNECT flow from section 1, end to end. A user switches on "I'm down for something," picks a mood, and adds free text. The AI Notion builder reads the active statuses near that user and builds one Notion. The user selects JOIN and enters a room. The room holds a live message list. The owner closes the room after the activity.
 
 *Done when:* two browser sessions each broadcast a status, one session triggers a build, both sessions land in the same room, and a message sent in one session appears in the other without a refresh.
 
-### M2 — Real map data
+Built as [components/DownForSomething.tsx](components/DownForSomething.tsx), [convex/ai.ts](convex/ai.ts) (`buildNotion`), [convex/statuses.ts](convex/statuses.ts), [convex/notions.ts](convex/notions.ts), and [convex/messages.ts](convex/messages.ts).
+
+### M2 — Real map data ✅ done
 
 Put every element from the map elements list in [map.md](map.md) on screen: Notion pins with a distinct style for each Notion type, a clustered layer of active users, a draggable radius selector, the mood filter bar, the Notion preview panel, the route and ETA line, and the "you are here" marker. Add the DISCOVER flow — the user filters and browses open Notions instead of asking the AI for one.
 
 *Done when:* a user can find and join a Notion from the map alone, without the AI.
 
-### M3 — Identity and trust
+Built as [components/RallyMap.tsx](components/RallyMap.tsx) and [components/DiscoverPanel.tsx](components/DiscoverPanel.tsx). One element beyond the original map.md list shipped too: a real-venue dot layer sourced from OpenStreetMap ([convex/places.ts](convex/places.ts), [components/PlacePicker.tsx](components/PlacePicker.tsx)), with a walking route/ETA line from [convex/walking.ts](convex/walking.ts).
+
+### M3 — Identity and trust ✅ done
 
 Replace the development identity with real accounts. Add the about-me profile from section 2. Add the ID check, and gate Public Notions behind it. Add the review system tied to one Notion. The check-in question from section 5 is decided and built: one opt-in check against the Notion's geofence ring, with no-shows marked when the Notion closes.
 
 *Done when:* a user without an ID check cannot create a Public Notion, and a user can leave a review after a Notion closes.
 
-### M4 — Group tools
+Built as [components/AuthGate.tsx](components/AuthGate.tsx) / [components/SignIn.tsx](components/SignIn.tsx) (`@convex-dev/auth`), [components/ProfileEditor.tsx](components/ProfileEditor.tsx), [components/IdCheckPanel.tsx](components/IdCheckPanel.tsx) + [convex/idCheck.ts](convex/idCheck.ts), [components/ReviewPanel.tsx](components/ReviewPanel.tsx) / [components/ReviewStanding.tsx](components/ReviewStanding.tsx) + [convex/reviews.ts](convex/reviews.ts), and [components/CheckInPanel.tsx](components/CheckInPanel.tsx) + [convex/checkins.ts](convex/checkins.ts).
+
+**Caveat carried forward, not a gap in this milestone:** [convex/idCheckProvider.ts](convex/idCheckProvider.ts) is a documented stub — it checks shape and age only, not a real document. The file is written so a real vendor (Persona, Stripe Identity, Veriff, Onfido, …) is a one-line swap (`idDocumentProvider`), but that swap has not happened. Treat the ID check as feature-complete for the milestone, not as production-ready trust and safety.
+
+### M4 — Group tools ✅ done
 
 Add the tools from section 2, each one scoped to a single Notion room: the voting tool, the scheduling tool, the bill-split tool, the equipment list, and the AI trip planner. Add the RALLY flow from section 1 — a user builds a Notion by hand and invites people to it.
 
 *Done when:* a user can plan a full activity in one room without leaving Rally.
 
-### M5 — Growth
+Built as [components/VotingPanel.tsx](components/VotingPanel.tsx) + [convex/votes.ts](convex/votes.ts), [components/SchedulingPanel.tsx](components/SchedulingPanel.tsx) + [components/AvailabilityGrid.tsx](components/AvailabilityGrid.tsx) + [convex/schedule.ts](convex/schedule.ts) / [convex/availability.ts](convex/availability.ts) (a LettuceMeet-style poll, beyond the original one-slot scheduling tool), [components/BillSplitPanel.tsx](components/BillSplitPanel.tsx) + [convex/expenses.ts](convex/expenses.ts), [components/EquipmentList.tsx](components/EquipmentList.tsx) + [convex/equipment.ts](convex/equipment.ts), and [components/TripPlanner.tsx](components/TripPlanner.tsx) + [convex/tripPlanner.ts](convex/tripPlanner.ts). The RALLY flow is [components/CreateNotion.tsx](components/CreateNotion.tsx), [components/InvitePanel.tsx](components/InvitePanel.tsx) / [components/InviteShare.tsx](components/InviteShare.tsx), [components/JoinByName.tsx](components/JoinByName.tsx), and [convex/joinSecret.ts](convex/joinSecret.ts). The lobby's member cap (section 3.3) shipped as part of this flow (`memberCap` on the Notion, enforced in `convex/notions.ts`); the rest of the lobby-customization idea did not — see M5.
+
+### M5 — Growth 🚧 started, not complete
 
 Add outside connections to Discord and other social apps. Add Business / Sponsored Notions and the lobby system from section 3.3. Add the opt-in contact sharing from section 3.6. Evaluate a React Native app.
 
 *Done when:* the web app proves the core loop with real users, and the mobile decision has evidence behind it.
+
+**What has shipped toward this milestone:**
+- The `notions` schema already carries `"business"` as a third Notion type (`convex/schema.ts`), and [components/RallyMap.tsx](components/RallyMap.tsx) already renders it in its own pin color. This is groundwork only — see below.
+- The lobby's member cap (see M4) is the one piece of "robust customisation" (section 3.3) that exists today.
+
+**What is still open, in build order:**
+- ⬜ **Business / Sponsored Notions.** The type exists in the schema and on the map, but [components/CreateNotion.tsx](components/CreateNotion.tsx) only offers `private` / `public` — there is no flow to create, pay for, sponsor, or visually distinguish a business Notion on screen, and section 5's open question ("how a Business Notion looks different… what settings the lobby system actually gives to the owner") is still unanswered.
+- ⬜ **Rest of the lobby system.** Section 3.3's "robust customisation" is only the member cap so far. No other owner-side room settings exist yet.
+- ⬜ **Outside connections.** No Discord integration, and no other social-app connection, exists anywhere in the codebase.
+- ⬜ **Opt-in contact sharing (section 3.6).** Not built. No mutation, table, or UI lets a user share contact details with chosen Notion members after a room closes.
+- ⬜ **Mobile (React Native) evaluation.** Not started. The web MVP has not yet been evaluated with real users, which section 5's remaining open question ("AI status input" — where the first pool of active users comes from) also depends on.
 
 ---
 

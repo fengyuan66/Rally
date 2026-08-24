@@ -687,6 +687,14 @@ export default function RallyMap({
     });
 
     let hasLocated = false;
+    // GPS/network fixes jitter by tens of meters between readings even while
+    // stationary. Reporting every jitter up to onLocate churns every query
+    // keyed on location (nearby people, open Notions, …), which briefly go
+    // undefined mid-resubscribe and flash their pins/panels empty. The blue
+    // marker still tracks every reading below; only the reported location is
+    // debounced by distance.
+    const LOCATION_REPORT_THRESHOLD_METERS = 15;
+    let lastReportedLocation: { lat: number; lng: number } | null = null;
     const geolocationWatchId =
       typeof navigator !== "undefined" && navigator.geolocation
         ? navigator.geolocation.watchPosition(
@@ -700,7 +708,13 @@ export default function RallyMap({
                 hasLocated = true;
               }
               placeYouMarker(latitude, longitude);
-              onLocateRef.current({ lat: latitude, lng: longitude });
+              const movedMeters = lastReportedLocation
+                ? haversineMeters(lastReportedLocation.lat, lastReportedLocation.lng, latitude, longitude)
+                : Infinity;
+              if (movedMeters >= LOCATION_REPORT_THRESHOLD_METERS) {
+                lastReportedLocation = { lat: latitude, lng: longitude };
+                onLocateRef.current({ lat: latitude, lng: longitude });
+              }
             },
             () => {
               // Do not substitute Victoria (or any other city) for a denied
