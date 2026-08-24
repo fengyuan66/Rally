@@ -14,6 +14,7 @@ import { BillSplitPanel } from "@/components/BillSplitPanel";
 import { EquipmentList } from "@/components/EquipmentList";
 import { TripPlanner } from "@/components/TripPlanner";
 import { ReviewPanel } from "@/components/ReviewPanel";
+import { ContactSharePanel } from "@/components/ContactSharePanel";
 import { CheckInPanel } from "@/components/CheckInPanel";
 import { InvitePanel } from "@/components/InvitePanel";
 import { ConnectionsPanel } from "@/components/ConnectionsPanel";
@@ -35,6 +36,8 @@ const TABS = [
   // Reviews only exist after the activity, so this tab is filtered out of the
   // bar until the Notion closes (plan.md section 3.5).
   { id: "review", label: "⭐ Review", closedOnly: true },
+  // Opt-in contact sharing is an after-the-activity step too (plan.md 3.6).
+  { id: "contacts", label: "📇 Contacts", closedOnly: true },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
@@ -316,6 +319,7 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
               {activeTab === "gear" && <EquipmentList notionId={notionId} userId={currentUserId} />}
               {activeTab === "trip" && <TripPlanner notionId={notionId} />}
               {activeTab === "review" && <ReviewPanel notionId={notionId} />}
+              {activeTab === "contacts" && <ContactSharePanel notionId={notionId} />}
             </div>
           )}
 
