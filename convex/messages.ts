@@ -1,5 +1,6 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
+import { internal } from "./_generated/api";
 import { publicProfile, requireMember } from "./identity";
 
 export const list = query({
@@ -23,11 +24,30 @@ export const send = mutation({
     const userId = await requireMember(ctx, args.notionId);
     const body = args.body.trim();
     if (!body) return null;
-    return await ctx.db.insert("messages", {
+    const messageId = await ctx.db.insert("messages", {
       notionId: args.notionId,
       userId,
       body,
       createdAt: Date.now(),
     });
+
+    // Outside connections (plan.md §3.3, M5): if the owner turned on message
+    // forwarding for a connected social app, push this message out. The network
+    // call is done in a scheduled action so the chat write itself never blocks
+    // on Discord. The cheap index read below keeps rooms with no connection
+    // from scheduling anything.
+    const connections = await ctx.db
+      .query("notionConnections")
+      .withIndex("by_notion", (q) => q.eq("notionId", args.notionId))
+      .collect();
+    if (connections.some((c) => c.forwardMessages)) {
+      const author = publicProfile(await ctx.db.get(userId));
+      await ctx.scheduler.runAfter(0, internal.connections.forwardMessage, {
+        notionId: args.notionId,
+        authorName: author?.name ?? "someone",
+        body,
+      });
+    }
+    return messageId;
   },
 });

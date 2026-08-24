@@ -347,4 +347,30 @@ export default defineSchema({
     timeLabel: v.string(),
     addedBy: v.id("users"),
   }).index("by_notion", ["notionId"]),
+
+  // Outside connections (plan.md §3.3, M5): a Notion can be wired to a social
+  // app so its plan reaches a group that does not live in Rally. The first
+  // provider is an outgoing Discord channel webhook. The provider seam lives
+  // in convex/connectionProvider.ts; this table only holds the stored target.
+  //
+  // `endpoint` is a SECRET — a Discord webhook URL carries its own token — so
+  // it is never returned to a client in full. convex/connections.ts gates all
+  // reads to the Notion owner and only ever sends back a masked form.
+  notionConnections: defineTable({
+    notionId: v.id("notions"),
+    provider: v.union(v.literal("discord")),
+    endpoint: v.string(),
+    // A short, non-secret description for the owner to recognise the target.
+    label: v.string(),
+    createdBy: v.id("users"),
+    createdAt: v.number(),
+    // Owner opt-in: when true, new room messages are forwarded to the channel.
+    // Default false, so posting stays an explicit act, never automatic.
+    forwardMessages: v.boolean(),
+    // Bookkeeping for the panel: the last successful post and the last error.
+    lastPostedAt: v.optional(v.number()),
+    lastError: v.optional(v.string()),
+  })
+    .index("by_notion", ["notionId"])
+    .index("by_notion_and_provider", ["notionId", "provider"]),
 });

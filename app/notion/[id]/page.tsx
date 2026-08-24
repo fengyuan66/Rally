@@ -16,6 +16,7 @@ import { TripPlanner } from "@/components/TripPlanner";
 import { ReviewPanel } from "@/components/ReviewPanel";
 import { CheckInPanel } from "@/components/CheckInPanel";
 import { InvitePanel } from "@/components/InvitePanel";
+import { ConnectionsPanel } from "@/components/ConnectionsPanel";
 import { LeaveNotion } from "@/components/LeaveNotion";
 import type { NotionPin, StatusPin, WalkingRoute } from "@/components/RallyMap";
 
@@ -24,6 +25,7 @@ const RallyMap = dynamic(() => import("@/components/RallyMap"), { ssr: false });
 const TABS = [
   { id: "chat", label: "💬 Chat" },
   { id: "invite", label: "🔗 Invite" },
+  { id: "connect", label: "🔌 Connect" },
   { id: "checkin", label: "📍 Check in" },
   { id: "vote", label: "🗳️ Vote" },
   { id: "schedule", label: "📅 Schedule" },
@@ -306,6 +308,7 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
           ) : (
             <div className="mt-3 flex-1 overflow-y-auto pb-2">
               {activeTab === "invite" && <InvitePanel notionId={notionId} isOwner={isOwner} />}
+              {activeTab === "connect" && <ConnectionsPanel notionId={notionId} isOwner={isOwner} />}
               {activeTab === "checkin" && <CheckInPanel notionId={notionId} userId={currentUserId} closed={isClosed} />}
               {activeTab === "vote" && <VotingPanel notionId={notionId} />}
               {activeTab === "schedule" && <SchedulingPanel notionId={notionId} userId={currentUserId} />}
