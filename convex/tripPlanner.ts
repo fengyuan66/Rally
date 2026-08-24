@@ -54,6 +54,42 @@ export const removeItem = mutation({
   },
 });
 
+// Sets or clears a trip step's geotag (CM4). Mirrors the `notions.placeId` +
+// denormalized lat/lng/name precedent: `placeId` is a cached `places` row,
+// `placeName` is a client-facing label that keeps working if that row is
+// later evicted.
+export const setItemLocation = mutation({
+  args: {
+    notionId: v.id("notions"),
+    itemId: v.id("tripItems"),
+    lat: v.optional(v.number()),
+    lng: v.optional(v.number()),
+    placeId: v.optional(v.id("places")),
+    placeName: v.optional(v.string()),
+    clear: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { notionId, itemId, lat, lng, placeId, placeName, clear }) => {
+    await requireMember(ctx, notionId);
+    const item = await ctx.db.get(itemId);
+    if (!item || item.notionId !== notionId) throw new Error("Trip item not found");
+
+    if (clear) {
+      await ctx.db.patch(itemId, {
+        lat: undefined,
+        lng: undefined,
+        placeId: undefined,
+        placeName: undefined,
+      });
+      return;
+    }
+
+    if (lat === undefined || lng === undefined) {
+      throw new Error("lat and lng are required to set a location");
+    }
+    await ctx.db.patch(itemId, { lat, lng, placeId, placeName });
+  },
+});
+
 // `ids` is the full, reordered list of item ids for one Notion's itinerary.
 // Rewrites `order` to match the array's position.
 export const reorder = mutation({

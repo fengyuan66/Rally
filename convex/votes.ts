@@ -52,6 +52,41 @@ export const castBallot = mutation({
   },
 });
 
+// Sets or clears one option's geotag (CM4) — "a user who is not familiar
+// with the locale" gets a place name and coordinates for the option they'd
+// otherwise be voting on blind. `optionGeotags` is parallel to `options` by
+// index; a shorter or missing array is padded with `undefined` entries so a
+// vote created before this shipped can still gain a geotag.
+export const setOptionGeotag = mutation({
+  args: {
+    notionId: v.id("notions"),
+    voteId: v.id("votes"),
+    optionIndex: v.number(),
+    geotag: v.union(
+      v.object({
+        lat: v.number(),
+        lng: v.number(),
+        placeId: v.optional(v.id("places")),
+        label: v.optional(v.string()),
+      }),
+      v.null(),
+    ),
+  },
+  handler: async (ctx, { notionId, voteId, optionIndex, geotag }) => {
+    await requireMember(ctx, notionId);
+    const vote = await ctx.db.get(voteId);
+    if (!vote || vote.notionId !== notionId) throw new Error("Vote not found");
+    if (optionIndex < 0 || optionIndex >= vote.options.length) {
+      throw new Error("Invalid option");
+    }
+
+    const geotags = [...(vote.optionGeotags ?? [])];
+    while (geotags.length < vote.options.length) geotags.push(null);
+    geotags[optionIndex] = geotag;
+    await ctx.db.patch(voteId, { optionGeotags: geotags });
+  },
+});
+
 export const listForNotion = query({
   args: { notionId: v.id("notions") },
   handler: async (ctx, { notionId }) => {
@@ -86,6 +121,7 @@ export const results = query({
     return {
       question: vote.question,
       options: vote.options,
+      optionGeotags: vote.optionGeotags ?? [],
       counts,
       totalBallots: ballots.length,
       myOptionIndex: myBallot ? myBallot.optionIndex : null,

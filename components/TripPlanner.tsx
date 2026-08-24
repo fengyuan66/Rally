@@ -4,22 +4,28 @@ import { useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
+import { PickedPlace, PlacePicker } from "@/components/PlacePicker";
 
 interface TripPlannerProps {
   notionId: Id<"notions">;
+  /** Used to seed the "attach a place" search near the user, or the Notion's
+   *  own meeting spot when the user's own location isn't known yet. */
+  location: { lat: number; lng: number } | null;
 }
 
-export function TripPlanner({ notionId }: TripPlannerProps) {
+export function TripPlanner({ notionId, location }: TripPlannerProps) {
   const items = useQuery(api.tripPlanner.list, { notionId });
   const addItem = useMutation(api.tripPlanner.addItem);
   const removeItem = useMutation(api.tripPlanner.removeItem);
   const reorder = useMutation(api.tripPlanner.reorder);
   const generateItinerary = useAction(api.tripPlanner.generateItinerary);
+  const setItemLocation = useMutation(api.tripPlanner.setItemLocation);
 
   const [label, setLabel] = useState("");
   const [timeLabel, setTimeLabel] = useState("");
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [locatingItemId, setLocatingItemId] = useState<Id<"tripItems"> | null>(null);
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
@@ -50,6 +56,23 @@ export function TripPlanner({ notionId }: TripPlannerProps) {
     await reorder({ notionId, ids });
   }
 
+  async function handlePickLocation(itemId: Id<"tripItems">, place: PickedPlace | null) {
+    if (!place) return;
+    await setItemLocation({
+      notionId,
+      itemId,
+      lat: place.lat,
+      lng: place.lng,
+      placeId: place.placeId ?? undefined,
+      placeName: place.name,
+    });
+    setLocatingItemId(null);
+  }
+
+  async function handleClearLocation(itemId: Id<"tripItems">) {
+    await setItemLocation({ notionId, itemId, clear: true });
+  }
+
   return (
     <div className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-xl">
       <div className="flex items-center justify-between">
@@ -73,37 +96,77 @@ export function TripPlanner({ notionId }: TripPlannerProps) {
         {items?.map((item, index) => (
           <li
             key={item._id}
-            className="flex items-center justify-between gap-2 rounded-xl border border-neutral-200 bg-neutral-50 p-3"
+            className="rounded-xl border border-neutral-200 bg-neutral-50 p-3"
           >
-            <div>
-              <p className="text-sm font-semibold text-neutral-900">{item.label}</p>
-              <p className="text-xs text-neutral-500">{item.timeLabel}</p>
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="text-sm font-semibold text-neutral-900">{item.label}</p>
+                <p className="text-xs text-neutral-500">{item.timeLabel}</p>
+              </div>
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() => move(index, -1)}
+                  disabled={index === 0}
+                  aria-label="Move up"
+                  className="rounded-lg border border-neutral-200 px-2 py-1 text-sm disabled:opacity-30"
+                >
+                  ↑
+                </button>
+                <button
+                  onClick={() => move(index, 1)}
+                  disabled={items ? index === items.length - 1 : true}
+                  aria-label="Move down"
+                  className="rounded-lg border border-neutral-200 px-2 py-1 text-sm disabled:opacity-30"
+                >
+                  ↓
+                </button>
+                <button
+                  onClick={() =>
+                    setLocatingItemId(locatingItemId === item._id ? null : item._id)
+                  }
+                  aria-label="Attach location"
+                  className={`rounded-lg border px-2 py-1 text-sm ${
+                    locatingItemId === item._id
+                      ? "border-violet-600 bg-violet-50"
+                      : "border-neutral-200"
+                  }`}
+                >
+                  📍
+                </button>
+                <button
+                  onClick={() => removeItem({ itemId: item._id })}
+                  aria-label="Remove step"
+                  className="rounded-lg border border-neutral-200 px-2 py-1 text-sm text-red-600"
+                >
+                  ✕
+                </button>
+              </div>
             </div>
-            <div className="flex items-center gap-1">
-              <button
-                onClick={() => move(index, -1)}
-                disabled={index === 0}
-                aria-label="Move up"
-                className="rounded-lg border border-neutral-200 px-2 py-1 text-sm disabled:opacity-30"
-              >
-                ↑
-              </button>
-              <button
-                onClick={() => move(index, 1)}
-                disabled={items ? index === items.length - 1 : true}
-                aria-label="Move down"
-                className="rounded-lg border border-neutral-200 px-2 py-1 text-sm disabled:opacity-30"
-              >
-                ↓
-              </button>
-              <button
-                onClick={() => removeItem({ itemId: item._id })}
-                aria-label="Remove step"
-                className="rounded-lg border border-neutral-200 px-2 py-1 text-sm text-red-600"
-              >
-                ✕
-              </button>
-            </div>
+
+            {item.placeName && item.lat !== undefined && item.lng !== undefined && (
+              <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-blue-50 px-2 py-1.5 text-xs">
+                <span className="min-w-0 truncate text-blue-700">
+                  📍 {item.placeName} ({item.lat.toFixed(4)}, {item.lng.toFixed(4)})
+                </span>
+                <button
+                  onClick={() => handleClearLocation(item._id)}
+                  className="shrink-0 font-semibold text-blue-700 underline"
+                >
+                  Clear
+                </button>
+              </div>
+            )}
+
+            {locatingItemId === item._id && (
+              <div className="mt-2">
+                {/* TODO: pan room map to this location once co-create map toolbar lands (CM1) */}
+                <PlacePicker
+                  location={location}
+                  value={null}
+                  onChange={(place) => handlePickLocation(item._id, place)}
+                />
+              </div>
+            )}
           </li>
         ))}
       </ul>
