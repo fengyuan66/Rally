@@ -172,6 +172,9 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
 
   const currentUserId = userId;
   const { notion, members } = data;
+  // Falls back to the Notion's own meeting point so "attach a place" search
+  // in the group tools still works before the browser's live GPS fix lands.
+  const toolsLocation = location ?? { lat: notion.lat, lng: notion.lng };
   const isOwner = notion.createdBy === currentUserId;
   const isClosed = notion.state === "closed";
   const visibleTabs = TABS.filter((item) => !("closedOnly" in item) || isClosed);
@@ -313,11 +316,11 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
               {activeTab === "invite" && <InvitePanel notionId={notionId} isOwner={isOwner} />}
               {activeTab === "connect" && <ConnectionsPanel notionId={notionId} isOwner={isOwner} />}
               {activeTab === "checkin" && <CheckInPanel notionId={notionId} userId={currentUserId} closed={isClosed} />}
-              {activeTab === "vote" && <VotingPanel notionId={notionId} />}
+              {activeTab === "vote" && <VotingPanel notionId={notionId} location={toolsLocation} />}
               {activeTab === "schedule" && <SchedulingPanel notionId={notionId} userId={currentUserId} />}
               {activeTab === "split" && <BillSplitPanel notionId={notionId} />}
               {activeTab === "gear" && <EquipmentList notionId={notionId} userId={currentUserId} />}
-              {activeTab === "trip" && <TripPlanner notionId={notionId} />}
+              {activeTab === "trip" && <TripPlanner notionId={notionId} location={toolsLocation} />}
               {activeTab === "review" && <ReviewPanel notionId={notionId} />}
               {activeTab === "contacts" && <ContactSharePanel notionId={notionId} />}
             </div>

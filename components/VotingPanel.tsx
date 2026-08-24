@@ -4,12 +4,15 @@ import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
+import { PickedPlace, PlacePicker } from "@/components/PlacePicker";
 
 interface VotingPanelProps {
   notionId: Id<"notions">;
+  /** Used to seed the "attach a place" search for a vote option. */
+  location: { lat: number; lng: number } | null;
 }
 
-export function VotingPanel({ notionId }: VotingPanelProps) {
+export function VotingPanel({ notionId, location }: VotingPanelProps) {
   const votes = useQuery(api.votes.listForNotion, { notionId });
   const createVote = useMutation(api.votes.createVote);
 
@@ -96,18 +99,28 @@ export function VotingPanel({ notionId }: VotingPanelProps) {
           <p className="text-sm text-neutral-400">No votes yet.</p>
         )}
         {votes?.map((v) => (
-          <VoteCard key={v._id} voteId={v._id} />
+          <VoteCard key={v._id} notionId={notionId} voteId={v._id} location={location} />
         ))}
       </div>
     </div>
   );
 }
 
-function VoteCard({ voteId }: { voteId: Id<"votes"> }) {
+function VoteCard({
+  notionId,
+  voteId,
+  location,
+}: {
+  notionId: Id<"notions">;
+  voteId: Id<"votes">;
+  location: { lat: number; lng: number } | null;
+}) {
   // `myOptionIndex` in the result is the signed-in user's own ballot.
   const results = useQuery(api.votes.results, { voteId });
   const castBallot = useMutation(api.votes.castBallot);
+  const setOptionGeotag = useMutation(api.votes.setOptionGeotag);
   const [voting, setVoting] = useState<number | null>(null);
+  const [locatingOption, setLocatingOption] = useState<number | null>(null);
 
   if (!results) return null;
 
@@ -122,6 +135,21 @@ function VoteCard({ voteId }: { voteId: Id<"votes"> }) {
     }
   }
 
+  async function handlePickGeotag(optionIndex: number, place: PickedPlace | null) {
+    if (!place) return;
+    await setOptionGeotag({
+      notionId,
+      voteId,
+      optionIndex,
+      geotag: { lat: place.lat, lng: place.lng, placeId: place.placeId ?? undefined, label: place.name },
+    });
+    setLocatingOption(null);
+  }
+
+  async function handleClearGeotag(optionIndex: number) {
+    await setOptionGeotag({ notionId, voteId, optionIndex, geotag: null });
+  }
+
   return (
     <div className="rounded-xl border border-neutral-200 p-3">
       <p className="font-semibold">{results.question}</p>
@@ -130,27 +158,67 @@ function VoteCard({ voteId }: { voteId: Id<"votes"> }) {
           const count = results.counts[i];
           const pct = (count / maxCount) * 100;
           const isMine = results.myOptionIndex === i;
+          const geotag = results.optionGeotags[i];
           return (
-            <button
-              key={i}
-              onClick={() => handleVote(i)}
-              disabled={voting !== null}
-              className={`relative w-full overflow-hidden rounded-lg border px-3 py-2 text-left text-sm disabled:opacity-70 ${
-                isMine ? "border-blue-600 bg-blue-50" : "border-neutral-300"
-              }`}
-            >
-              <div
-                className="absolute inset-y-0 left-0 bg-blue-100"
-                style={{ width: `${pct}%` }}
-              />
-              <div className="relative flex items-center justify-between">
-                <span>
-                  {isMine && "✓ "}
-                  {opt}
-                </span>
-                <span className="text-neutral-500">{count}</span>
+            <div key={i}>
+              <div className="flex items-stretch gap-1">
+                <button
+                  onClick={() => handleVote(i)}
+                  disabled={voting !== null}
+                  className={`relative w-full overflow-hidden rounded-lg border px-3 py-2 text-left text-sm disabled:opacity-70 ${
+                    isMine ? "border-blue-600 bg-blue-50" : "border-neutral-300"
+                  }`}
+                >
+                  <div
+                    className="absolute inset-y-0 left-0 bg-blue-100"
+                    style={{ width: `${pct}%` }}
+                  />
+                  <div className="relative flex items-center justify-between">
+                    <span>
+                      {isMine && "✓ "}
+                      {opt}
+                    </span>
+                    <span className="text-neutral-500">{count}</span>
+                  </div>
+                </button>
+                <button
+                  onClick={() => setLocatingOption(locatingOption === i ? null : i)}
+                  aria-label="Attach location"
+                  className={`shrink-0 rounded-lg border px-2 text-sm ${
+                    locatingOption === i
+                      ? "border-violet-600 bg-violet-50"
+                      : "border-neutral-200"
+                  }`}
+                >
+                  📍
+                </button>
               </div>
-            </button>
+
+              {geotag && (
+                <div className="mt-1 flex items-center justify-between gap-2 rounded-lg bg-blue-50 px-2 py-1 text-xs">
+                  <span className="min-w-0 truncate text-blue-700">
+                    📍 {geotag.label ?? "View location"} ({geotag.lat.toFixed(4)}, {geotag.lng.toFixed(4)})
+                  </span>
+                  <button
+                    onClick={() => handleClearGeotag(i)}
+                    className="shrink-0 font-semibold text-blue-700 underline"
+                  >
+                    Clear
+                  </button>
+                </div>
+              )}
+
+              {locatingOption === i && (
+                <div className="mt-1">
+                  {/* TODO: pan room map to this location once co-create map toolbar lands (CM1) */}
+                  <PlacePicker
+                    location={location}
+                    value={null}
+                    onChange={(place) => handlePickGeotag(i, place)}
+                  />
+                </div>
+              )}
+            </div>
           );
         })}
       </div>

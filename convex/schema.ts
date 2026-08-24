@@ -294,6 +294,24 @@ export default defineSchema({
     options: v.array(v.string()),
     createdBy: v.id("users"),
     createdAt: v.number(),
+    // Optional per-option geotag (CM4), parallel to `options` by index — this
+    // is deliberate: it keeps `voteBallots.optionIndex` semantics untouched
+    // and avoids restructuring `options` into a real voteOptions sub-table.
+    // Convex array elements can't be `v.optional`, so an unset slot is `null`
+    // rather than absent.
+    optionGeotags: v.optional(
+      v.array(
+        v.union(
+          v.object({
+            lat: v.number(),
+            lng: v.number(),
+            placeId: v.optional(v.id("places")),
+            label: v.optional(v.string()),
+          }),
+          v.null(),
+        ),
+      ),
+    ),
   }).index("by_notion", ["notionId"]),
 
   voteBallots: defineTable({
@@ -377,6 +395,13 @@ export default defineSchema({
     label: v.string(),
     timeLabel: v.string(),
     addedBy: v.id("users"),
+    // Optional geotag (CM4, plan.md map architecture): mirrors the
+    // `placeId` + denormalized lat/lng/name precedent from `notions.placeId`
+    // — a cached `places` row can be evicted and the step still reads fine.
+    lat: v.optional(v.number()),
+    lng: v.optional(v.number()),
+    placeId: v.optional(v.id("places")),
+    placeName: v.optional(v.string()),
   }).index("by_notion", ["notionId"]),
 
   // Outside connections (plan.md §3.3, M5): a Notion can be wired to a social
