@@ -38,20 +38,6 @@ interface CreateNotionProps {
   onToggleMeetingPlacePicker: () => void;
 }
 
-/** `datetime-local` wants local wall-clock, not an ISO instant. */
-function localInputValue(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
-    date.getHours(),
-  )}:${pad(date.getMinutes())}`;
-}
-
-function defaultStartTime(): string {
-  const soon = new Date(Date.now() + 60 * 60 * 1000);
-  soon.setMinutes(Math.ceil(soon.getMinutes() / 15) * 15, 0, 0);
-  return localInputValue(soon);
-}
-
 /**
  * The RALLY flow from plan.md section 1: a user builds a Notion by hand, sets
  * the type, the cap, the place, and the time, and then invites people to it.
@@ -81,7 +67,7 @@ export function CreateNotion({
   const [businessName, setBusinessName] = useState("");
   const [capped, setCapped] = useState(true);
   const [memberCap, setMemberCap] = useState(DEFAULT_MEMBER_CAP);
-  const [startsAtLocal, setStartsAtLocal] = useState(defaultStartTime);
+  const [startsAtLocal, setStartsAtLocal] = useState("");
   const [endsAtLocal, setEndsAtLocal] = useState("");
   const [requiresApproval, setRequiresApproval] = useState(false);
   const [houseRules, setHouseRules] = useState("");
@@ -197,7 +183,8 @@ export function CreateNotion({
         placeName: place?.name || "Meet at the map location",
         lat: meetingLat,
         lng: meetingLng,
-        leaveInMinutes: startsAtLocal ? leaveInMinutesFor(startsAt, walkMinutes ?? 0) : 30,
+        // With no scheduled time, the route is for leaving immediately.
+        leaveInMinutes: startsAtLocal ? leaveInMinutesFor(startsAt, walkMinutes ?? 0) : 0,
         // The form only enables creation after routing succeeds, so this is a
         // provider-calculated duration rather than a straight-line guess.
         walkMinutes: walkMinutes ?? 0,
@@ -300,7 +287,7 @@ export function CreateNotion({
 
         <div>
           <label htmlFor="starts-at" className="text-sm font-medium">
-            When?
+            When? <span className="font-normal text-neutral-500">(optional)</span>
           </label>
           <input
             id="starts-at"
@@ -310,13 +297,15 @@ export function CreateNotion({
             className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
           />
           <p className="mt-1 text-xs text-neutral-500">
-            {place
-              ? routeError
+            {!startsAtLocal
+              ? "No time set — Rally assumes you leave now."
+              : place
                 ? routeError
-                : walkMinutes
-                  ? `${walkMinutes}-minute walking route from you.`
-                  : "Calculating the walking route…"
-              : "Add a place above and Rally calculates the walking route."}
+                  ? routeError
+                  : walkMinutes
+                    ? `${walkMinutes}-minute walking route from you.`
+                    : "Calculating the walking route…"
+                : "Add a place above and Rally calculates the walking route."}
           </p>
         </div>
 
