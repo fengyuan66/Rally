@@ -12,6 +12,8 @@ import type * as ai from "../ai.js";
 import type * as auth from "../auth.js";
 import type * as availability from "../availability.js";
 import type * as checkins from "../checkins.js";
+import type * as connectionProvider from "../connectionProvider.js";
+import type * as connections from "../connections.js";
 import type * as equipment from "../equipment.js";
 import type * as expenses from "../expenses.js";
 import type * as geo from "../geo.js";
@@ -44,6 +46,8 @@ declare const fullApi: ApiFromModules<{
   auth: typeof auth;
   availability: typeof availability;
   checkins: typeof checkins;
+  connectionProvider: typeof connectionProvider;
+  connections: typeof connections;
   equipment: typeof equipment;
   expenses: typeof expenses;
   geo: typeof geo;
