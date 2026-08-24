@@ -11,3 +11,14 @@ Convex agent skills for common tasks can be installed by running
 `npx convex ai-files install`.
 
 <!-- convex-ai-end -->
+
+## Project documentation
+
+Full project context — the vision, the feature plan, the roadmap and its
+status, and the map architecture — lives in
+[`DOCUMENTATION/`](DOCUMENTATION/README.md). Read
+[`DOCUMENTATION/plan.md`](DOCUMENTATION/plan.md) before making a feature or
+architecture decision; it is the living source of truth and code comments
+across the repo point back to it by section number. Keep it (and
+[`DOCUMENTATION/README.md`](DOCUMENTATION/README.md)'s status table) up to
+date when you ship or change something.
