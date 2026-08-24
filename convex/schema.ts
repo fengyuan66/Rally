@@ -379,6 +379,27 @@ export default defineSchema({
     addedBy: v.id("users"),
   }).index("by_notion", ["notionId"]),
 
+  // Collaborative map pins (collabmap.md CM1): any member can drop a pin on
+  // the room's map — start/end/waypoint for a future route (CM2/CM3), or a
+  // free-standing custom marker. No owner/creator restriction on edit/delete,
+  // matching the trust model already used by votes/tripItems/equipment above.
+  mapPins: defineTable({
+    notionId: v.id("notions"),
+    kind: v.union(
+      v.literal("start"),
+      v.literal("end"),
+      v.literal("waypoint"),
+      v.literal("custom"),
+    ),
+    label: v.optional(v.string()),
+    lat: v.number(),
+    lng: v.number(),
+    placeId: v.optional(v.id("places")),
+    color: v.optional(v.string()),
+    createdBy: v.id("users"),
+    createdAt: v.number(),
+  }).index("by_notion", ["notionId"]),
+
   // Outside connections (plan.md §3.3, M5): a Notion can be wired to a social
   // app so its plan reaches a group that does not live in Rally. The first
   // provider is an outgoing Discord channel webhook. The provider seam lives

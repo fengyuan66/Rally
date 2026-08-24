@@ -45,6 +45,21 @@ export interface MeetingPlacePick {
   name: string;
 }
 
+// A collaborative map pin (collabmap.md CM1) — start/end/waypoint for a
+// future route (CM2/CM3), or a free-standing custom marker.
+export interface MapPin {
+  id: string;
+  kind: "start" | "end" | "waypoint" | "custom";
+  lat: number;
+  lng: number;
+  label?: string;
+}
+
+export interface MapPinPick {
+  lat: number;
+  lng: number;
+}
+
 export interface WalkingRoute {
   coordinates: number[][];
   distanceMeters: number;
@@ -55,6 +70,13 @@ const NOTION_COLOR: Record<NotionPin["type"], string> = {
   public: "#16a34a",
   private: "#7c3aed",
   business: "#ea580c",
+};
+
+const MAP_PIN_COLOR: Record<MapPin["kind"], string> = {
+  start: "#16a34a",
+  end: "#dc2626",
+  waypoint: "#2563eb",
+  custom: "#6b7280",
 };
 
 const STATUSES_SOURCE_ID = "statuses";
@@ -249,6 +271,11 @@ interface RallyMapProps {
   /** Enables Shift+click place selection for the manual Notion creator. */
   pickingMeetingPlace?: boolean;
   onMeetingPlacePick?: (place: MeetingPlacePick) => void;
+  /** Collaborative map pins (collabmap.md CM1), rendered colored by kind. */
+  mapPins?: MapPin[];
+  /** Puts the map into click-to-place mode for the toolbar's "Add Pin" tool. */
+  pickingPin?: boolean;
+  onMapClick?: (pick: MapPinPick) => void;
   /**
    * Check-in geofence ring (map.md map elements, decided in plan.md §5): the
    * circle at a Notion's place that a member must be inside to check in.
@@ -269,6 +296,9 @@ export default function RallyMap({
   walkingRoute,
   pickingMeetingPlace,
   onMeetingPlacePick,
+  mapPins,
+  pickingPin,
+  onMapClick,
   checkInGeofence,
 }: RallyMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -277,6 +307,7 @@ export default function RallyMap({
   const youMarkerRef = useRef<maplibregl.Marker | null>(null);
   const youLocationRef = useRef<{ lat: number; lng: number } | null>(null);
   const notionMarkersRef = useRef<maplibregl.Marker[]>([]);
+  const mapPinMarkersRef = useRef<maplibregl.Marker[]>([]);
   const radiusHandleRef = useRef<maplibregl.Marker | null>(null);
   const routeLabelRef = useRef<maplibregl.Marker | null>(null);
   const skipNextMapClickRef = useRef(false);
@@ -299,6 +330,10 @@ export default function RallyMap({
   pickingMeetingPlaceRef.current = pickingMeetingPlace;
   const onMeetingPlacePickRef = useRef(onMeetingPlacePick);
   onMeetingPlacePickRef.current = onMeetingPlacePick;
+  const pickingPinRef = useRef(pickingPin);
+  pickingPinRef.current = pickingPin;
+  const onMapClickRef = useRef(onMapClick);
+  onMapClickRef.current = onMapClick;
   const checkInGeofenceRef = useRef(checkInGeofence);
   checkInGeofenceRef.current = checkInGeofence;
 
@@ -492,6 +527,10 @@ export default function RallyMap({
           lng: e.lngLat.lng,
           name: `Dropped pin · ${e.lngLat.lat.toFixed(4)}, ${e.lngLat.lng.toFixed(4)}`,
         });
+        return;
+      }
+      if (pickingPinRef.current) {
+        onMapClickRef.current?.({ lat: e.lngLat.lat, lng: e.lngLat.lng });
         return;
       }
       if (!e.originalEvent.ctrlKey) return;
@@ -770,12 +809,13 @@ export default function RallyMap({
     }
   }, [places]);
 
-  // A direct visual cue that the next map click selects the meeting place.
+  // A direct visual cue that the next map click selects the meeting place
+  // (or, for the toolbar's Add Pin tool, drops a new map pin).
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    map.getCanvas().style.cursor = pickingMeetingPlace ? "crosshair" : "";
-  }, [pickingMeetingPlace]);
+    map.getCanvas().style.cursor = pickingMeetingPlace || pickingPin ? "crosshair" : "";
+  }, [pickingMeetingPlace, pickingPin]);
 
   // Notion pins, colored by type.
   useEffect(() => {
@@ -792,6 +832,21 @@ export default function RallyMap({
       return new maplibregl.Marker({ element: el }).setLngLat([n.lng, n.lat]).addTo(map);
     });
   }, [notions, onNotionClick]);
+
+  // Collaborative map pins (collabmap.md CM1), colored by kind.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    mapPinMarkersRef.current.forEach((m) => m.remove());
+    mapPinMarkersRef.current = (mapPins ?? []).map((pin) => {
+      const el = document.createElement("div");
+      el.className = "h-5 w-5 rounded-full border-2 border-white shadow";
+      el.style.backgroundColor = MAP_PIN_COLOR[pin.kind];
+      el.title = pin.label ? `${pin.label} (${pin.kind})` : pin.kind;
+      return new maplibregl.Marker({ element: el }).setLngLat([pin.lng, pin.lat]).addTo(map);
+    });
+  }, [mapPins]);
 
   // Radius-selector circle — redraw whenever the caller changes `radiusMeters`.
   useEffect(() => {
