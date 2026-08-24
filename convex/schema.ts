@@ -425,4 +425,28 @@ export default defineSchema({
   })
     .index("by_notion", ["notionId"])
     .index("by_notion_and_provider", ["notionId", "provider"]),
+
+  // A route drawn or generated on a Notion's shared map (CM2/CM3). `mode`
+  // records how the coordinates were produced so RallyMap can style and
+  // re-derive them differently: "freedraw" is raw pointer input, never
+  // snapped to roads; "drawn" is a click-placed vertex list that was sent
+  // through the road-snapping walking action before being saved; "auto" is
+  // the walking-directions geometry between two points end to end.
+  mapRoutes: defineTable({
+    notionId: v.id("notions"),
+    mode: v.union(
+      v.literal("freedraw"),
+      v.literal("drawn"),
+      v.literal("auto"),
+    ),
+    coordinates: v.array(v.object({ lat: v.number(), lng: v.number() })),
+    startPinId: v.optional(v.id("mapPins")),
+    endPinId: v.optional(v.id("mapPins")),
+    distanceMeters: v.optional(v.number()),
+    durationSeconds: v.optional(v.number()),
+    label: v.optional(v.string()),
+    color: v.optional(v.string()),
+    createdBy: v.id("users"),
+    createdAt: v.number(),
+  }).index("by_notion", ["notionId"]),
 });

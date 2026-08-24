@@ -16,11 +16,15 @@ export type WalkingRoute = {
 };
 
 /**
- * Fetch a pedestrian route from openrouteservice. Kept outside the public
- * action so creation flows can use the exact same calculation before they
- * write a Notion.
+ * Fetch a pedestrian route from openrouteservice through an ordered list of
+ * waypoints (length >= 2 - a plain two-point trip is just the shortest case).
+ * Kept outside the public action so creation flows can use the exact same
+ * calculation before they write a Notion.
  */
-export async function getWalkingRoute(from: { lat: number; lng: number }, to: { lat: number; lng: number }): Promise<WalkingRoute> {
+export async function getWalkingRoute(waypoints: { lat: number; lng: number }[]): Promise<WalkingRoute> {
+  if (waypoints.length < 2) {
+    throw new Error("Walking directions need at least two points.");
+  }
   const apiKey = process.env.ORS_API_KEY;
   if (!apiKey) {
     throw new Error("Walking directions are not configured. Add ORS_API_KEY to this Convex deployment.");
@@ -29,7 +33,7 @@ export async function getWalkingRoute(from: { lat: number; lng: number }, to: { 
   const response = await fetch("https://api.openrouteservice.org/v2/directions/foot-walking/geojson", {
     method: "POST",
     headers: { Authorization: apiKey, "Content-Type": "application/json" },
-    body: JSON.stringify({ coordinates: [[from.lng, from.lat], [to.lng, to.lat]] }),
+    body: JSON.stringify({ coordinates: waypoints.map((p) => [p.lng, p.lat]) }),
   });
   if (!response.ok) {
     const detail = (await response.text()).slice(0, 300);
@@ -60,12 +64,19 @@ export async function getWalkingRoute(from: { lat: number; lng: number }, to: { 
   return { coordinates, distanceMeters: Math.round(distance), durationSeconds: Math.round(duration) };
 }
 
-/** Returns an actual pedestrian path, distance, and ETA for a signed-in user. */
+/**
+ * Returns an actual pedestrian path, distance, and ETA for a signed-in user.
+ * Accepts either the original two-point `from`/`to` shape or a `waypoints`
+ * array (CM2/CM3 - auto-route and drawn-route snapping route N points in one
+ * ORS request instead of stitching separate two-point calls together).
+ */
 export const route = action({
-  args: { from: point, to: point },
+  args: { from: v.optional(point), to: v.optional(point), waypoints: v.optional(v.array(point)) },
   returns: walkingRoute,
   handler: async (ctx, args): Promise<WalkingRoute> => {
     await requireUserId(ctx);
-    return await getWalkingRoute(args.from, args.to);
+    const waypoints = args.waypoints ?? (args.from && args.to ? [args.from, args.to] : null);
+    if (!waypoints) throw new Error("Provide either from/to or waypoints.");
+    return await getWalkingRoute(waypoints);
   },
 });
