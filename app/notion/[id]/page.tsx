@@ -108,11 +108,17 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
           </p>
         </div>
         <p className="text-sm text-neutral-500">
-          {data.notion.type === "private"
-            ? "This one is invite-only. Open its invite link, or join with its name and password."
-            : data.isFull
-              ? "This Notion is full."
-              : "Join to see the chat and the group tools."}
+          {data.myJoinRequest === "pending"
+            ? "Request sent. Waiting for the owner to let you in."
+            : data.myJoinRequest === "denied"
+              ? "The owner declined your request to join."
+              : data.notion.type === "private"
+                ? "This one is invite-only. Open its invite link, or join with its name and password."
+                : data.isFull
+                  ? "This Notion is full."
+                  : data.notion.requiresApproval
+                    ? "The owner approves who joins. Ask, and they’ll let you in."
+                    : "Join to see the chat and the group tools."}
         </p>
         {joinError && <p className="text-sm text-red-600">{joinError}</p>}
         <div className="flex gap-2">
@@ -132,11 +138,20 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
               joining ||
               data.notion.state === "closed" ||
               data.notion.type === "private" ||
-              data.isFull
+              data.isFull ||
+              data.myJoinRequest === "pending"
             }
             className="rounded-xl bg-blue-600 px-5 py-2 font-semibold text-white disabled:opacity-50"
           >
-            {data.notion.state === "closed" ? "Closed" : joining ? "Joining…" : "JOIN"}
+            {data.notion.state === "closed"
+              ? "Closed"
+              : joining
+                ? "Sending…"
+                : data.myJoinRequest === "pending"
+                  ? "Request pending"
+                  : data.notion.requiresApproval
+                    ? "Request to join"
+                    : "JOIN"}
           </button>
           <button onClick={() => router.push("/")} className="rounded-xl border border-neutral-300 px-5 py-2 font-semibold">
             Back to map
@@ -233,16 +248,30 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
           </div>
 
           <header className="mt-3">
+            {notion.sponsor && (
+              <p className="mb-1 inline-flex items-center gap-1.5 rounded-full bg-orange-100 px-2 py-0.5 text-xs font-semibold text-orange-700">
+                📣 Sponsored by {notion.sponsor.businessName}
+              </p>
+            )}
             <h1 className="text-xl font-bold">{mood?.emoji} {notion.title}</h1>
             <p className="text-neutral-600">{notion.blurb}</p>
             <p className="mt-1 text-sm text-neutral-500">{notion.placeName}{notion.placeAddress ? ` · ${notion.placeAddress}` : ""} · leave in {notion.leaveInMinutes} min · {walkingRoute ? `${Math.max(1, Math.ceil(walkingRoute.durationSeconds / 60))}-min walk` : "calculating walking route…"}</p>
             {notion.startsAt !== undefined && (
               <p className="mt-1 text-sm text-neutral-500">🕒 {new Date(notion.startsAt).toLocaleString()}</p>
             )}
+            {notion.endsAt !== undefined && (
+              <p className="mt-1 text-sm text-neutral-500">🏁 ends {new Date(notion.endsAt).toLocaleString()}</p>
+            )}
             <p className="mt-1 text-sm text-neutral-500">
               {notion.state === "closed" ? "Closed" : `Open · ${notion.type}`}
+              {notion.requiresApproval ? " · approval required" : ""}
               {notion.memberCap !== undefined ? ` · ${data.memberCount}/${notion.memberCap}` : ""}
             </p>
+            {notion.houseRules && (
+              <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                📋 {notion.houseRules}
+              </p>
+            )}
           </header>
 
           <div className="mt-3 flex flex-wrap gap-2">
@@ -257,6 +286,11 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
             {visibleTabs.map((item) => (
               <button key={item.id} onClick={() => setTab(item.id)} className={`whitespace-nowrap rounded-full px-3 py-1 text-sm font-semibold ${activeTab === item.id ? "bg-blue-600 text-white" : "bg-neutral-100 text-neutral-600"}`}>
                 {item.label}
+                {item.id === "invite" && isOwner && data.pendingRequestCount > 0 && (
+                  <span className="ml-1 rounded-full bg-red-500 px-1.5 text-xs font-bold text-white">
+                    {data.pendingRequestCount}
+                  </span>
+                )}
               </button>
             ))}
           </div>

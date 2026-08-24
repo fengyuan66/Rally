@@ -12,6 +12,7 @@ import {
   normalizeInviteCode,
 } from "./joinSecret";
 import {
+  HOUSE_RULES_MAX_LENGTH,
   MAX_JOIN_PASSWORD_LENGTH,
   MEMBER_CAP_MAX,
   MEMBER_CAP_MIN,
@@ -19,9 +20,11 @@ import {
   normalizeJoinName,
 } from "../lib/notionJoin";
 
-// The creator is never a client argument: `create` takes it from ctx.auth and
-// `createInternal` is only reachable from the AI action, which does the same.
-const notionFields = {
+// The content of a Notion, without the two fields the caller may not freely
+// choose: `type` and `origin`. The RALLY form (`create`) supplies both, but the
+// sponsorship action (convex/sponsorship.ts) forces them to
+// "business" / "user", so it imports this base and adds `businessName` instead.
+export const notionContentFields = {
   title: v.string(),
   blurb: v.string(),
   mood: v.string(),
@@ -30,18 +33,37 @@ const notionFields = {
   lng: v.number(),
   leaveInMinutes: v.number(),
   walkMinutes: v.number(),
-  type: v.union(v.literal("public"), v.literal("private"), v.literal("business")),
-  origin: v.union(v.literal("ai"), v.literal("user")),
   invitedUserIds: v.array(v.id("users")),
   // The RALLY flow's lobby settings. Every one is optional so the AI path,
   // which fills none of them, keeps working unchanged.
   startsAt: v.optional(v.number()),
+  endsAt: v.optional(v.number()),
   memberCap: v.optional(v.number()),
+  requiresApproval: v.optional(v.boolean()),
+  houseRules: v.optional(v.string()),
   placeId: v.optional(v.id("places")),
   placeAddress: v.optional(v.string()),
   // Plaintext, exactly once, on its way to convex/joinSecret.ts. Never stored.
   joinPassword: v.optional(v.string()),
 };
+
+// The creator is never a client argument: `create` takes it from ctx.auth and
+// `createInternal` is only reachable from an action, which does the same.
+const notionFields = {
+  ...notionContentFields,
+  type: v.union(v.literal("public"), v.literal("private"), v.literal("business")),
+  origin: v.union(v.literal("ai"), v.literal("user")),
+};
+
+// The payment record written onto a Business / Sponsored Notion. Must match the
+// `sponsor` object in convex/schema.ts. The value comes from the DOCUMENTED
+// STUB in convex/sponsorshipProvider.ts — no real charge is made yet.
+const sponsorValidator = v.object({
+  businessName: v.string(),
+  provider: v.string(),
+  reference: v.string(),
+  amountCents: v.number(),
+});
 
 /**
  * What anyone signed in may see of a Notion: everything except the two
@@ -77,6 +99,23 @@ function validateMemberCap(cap: number | undefined): number | undefined {
   return rounded;
 }
 
+function validateHouseRules(text: string | undefined): string | undefined {
+  if (text === undefined) return undefined;
+  const trimmed = text.trim();
+  if (trimmed.length === 0) return undefined;
+  if (trimmed.length > HOUSE_RULES_MAX_LENGTH) {
+    throw new Error(`House rules must be ${HOUSE_RULES_MAX_LENGTH} characters or fewer`);
+  }
+  return trimmed;
+}
+
+/** The activity is over once `endsAt` passes: turn a late joiner away. */
+function assertNotEnded(notion: Doc<"notions">) {
+  if (notion.endsAt !== undefined && notion.endsAt < Date.now()) {
+    throw new Error("This activity has already ended");
+  }
+}
+
 function hashOrThrow(password: string) {
   if (password.length < MIN_JOIN_PASSWORD_LENGTH || password.length > MAX_JOIN_PASSWORD_LENGTH) {
     throw new Error(
@@ -110,6 +149,7 @@ async function addMember(
   }
 
   if (notion.state === "closed") throw new Error("This Notion is closed");
+  assertNotEnded(notion);
   if (notion.memberCap !== undefined) {
     const count = await memberCount(ctx, notion._id);
     if (count >= notion.memberCap) throw new Error("This Notion is full");
@@ -143,24 +183,56 @@ async function insertNotion(
     createdBy: Id<"users">;
     invitedUserIds: Id<"users">[];
     startsAt?: number;
+    endsAt?: number;
     memberCap?: number;
+    requiresApproval?: boolean;
+    houseRules?: string;
     placeId?: Id<"places">;
     placeAddress?: string;
     joinPassword?: string;
+    sponsor?: {
+      businessName: string;
+      provider: string;
+      reference: string;
+      amountCents: number;
+    };
   },
 ) {
-  // The RALLY flow permits public Notions only after ID verification. Keep
-  // this rule on the server so a modified client cannot expose an unverified
-  // user's activity publicly.
-  if (args.type === "public") {
+  // A public Notion appears on every nearby stranger's map, and a Business /
+  // Sponsored one does too, so both are gated behind the same ID check that
+  // plan.md 3.5 requires — kept on the server so a modified client cannot
+  // expose an unverified user's activity to strangers.
+  if (args.type === "public" || args.type === "business") {
     const creator = await ctx.db.get(args.createdBy);
     if (!creator?.idVerified) {
-      throw new Error("Complete ID verification before creating a public Notion");
+      throw new Error(
+        args.type === "business"
+          ? "Complete ID verification before sponsoring a business Notion"
+          : "Complete ID verification before creating a public Notion",
+      );
     }
+  }
+
+  // A `sponsor` record is the payment proof, and the only door to a business
+  // Notion is convex/sponsorship.ts, which mints it. The client-facing `create`
+  // mutation cannot supply one, so `type: "business"` from a client fails here.
+  if (args.type === "business" && !args.sponsor) {
+    throw new Error("Business Notions must be set up through the sponsorship flow");
+  }
+  if (args.type !== "business" && args.sponsor) {
+    throw new Error("Only a Business Notion carries a sponsorship");
   }
 
   const title = args.title.trim();
   if (!title) throw new Error("Give your Notion a title");
+
+  if (
+    args.startsAt !== undefined &&
+    args.endsAt !== undefined &&
+    args.endsAt <= args.startsAt
+  ) {
+    throw new Error("The end time must be after the start time");
+  }
 
   const invited = [...new Set(args.invitedUserIds)].filter((id) => id !== args.createdBy);
   const memberCap = validateMemberCap(args.memberCap);
@@ -183,9 +255,13 @@ async function insertNotion(
     createdBy: args.createdBy,
     createdAt: Date.now(),
     startsAt: args.startsAt,
+    endsAt: args.endsAt,
     memberCap,
+    requiresApproval: args.requiresApproval ? true : undefined,
+    houseRules: validateHouseRules(args.houseRules),
     placeId: args.placeId,
     placeAddress: args.placeAddress,
+    sponsor: args.sponsor,
     // Every Notion gets a link at birth, so an owner can share one without
     // going through a settings screen first.
     inviteCode: newInviteCode(),
@@ -275,11 +351,31 @@ export const get = query({
     );
 
     const isMember = memberRows.some((m) => m.userId === userId);
+    const isOwner = notion.createdBy === userId;
+
+    // The caller's own request state, so a non-member can be shown "waiting for
+    // the owner" instead of a JOIN button; and, for the owner, how many people
+    // are waiting, so the invite tab can badge the queue.
+    const myRequest = await ctx.db
+      .query("joinRequests")
+      .withIndex("by_notion_and_user", (q) => q.eq("notionId", notionId).eq("userId", userId))
+      .unique();
+    let pendingRequestCount = 0;
+    if (isOwner) {
+      const pending = await ctx.db
+        .query("joinRequests")
+        .withIndex("by_notion_and_state", (q) => q.eq("notionId", notionId).eq("state", "pending"))
+        .take(100);
+      pendingRequestCount = pending.length;
+    }
+
     return {
       notion: isMember ? memberNotion(notion) : publicNotion(notion),
       members,
       memberCount: memberRows.length,
       isFull: notion.memberCap !== undefined && memberRows.length >= notion.memberCap,
+      myJoinRequest: myRequest?.state ?? null,
+      pendingRequestCount,
     };
   },
 });
@@ -298,12 +394,50 @@ export const create = mutation({
 // argument here because the action already resolved it from ctx.auth, and
 // internal functions aren't reachable from a client.
 export const createInternal = internalMutation({
-  args: { ...notionFields, createdBy: v.id("users") },
+  args: { ...notionFields, createdBy: v.id("users"), sponsor: v.optional(sponsorValidator) },
   handler: insertNotion,
 });
 
+/**
+ * The open-door join path only. Records (or re-opens) a pending request without
+ * making the caller a member. Idempotent: a second tap while pending is a
+ * no-op, and a previously denied request can be re-raised.
+ */
+async function requestToJoin(
+  ctx: MutationCtx,
+  notion: Doc<"notions">,
+  userId: Id<"users">,
+): Promise<Id<"joinRequests">> {
+  if (notion.state === "closed") throw new Error("This Notion is closed");
+  assertNotEnded(notion);
+
+  const existing = await ctx.db
+    .query("joinRequests")
+    .withIndex("by_notion_and_user", (q) => q.eq("notionId", notion._id).eq("userId", userId))
+    .unique();
+  if (existing) {
+    if (existing.state === "denied") {
+      await ctx.db.patch(existing._id, {
+        state: "pending",
+        createdAt: Date.now(),
+        decidedAt: undefined,
+        decidedBy: undefined,
+      });
+    }
+    return existing._id;
+  }
+
+  return await ctx.db.insert("joinRequests", {
+    notionId: notion._id,
+    userId,
+    state: "pending",
+    createdAt: Date.now(),
+  });
+}
+
 export const join = mutation({
   args: { notionId: v.id("notions") },
+  returns: v.object({ status: v.union(v.literal("joined"), v.literal("requested")) }),
   handler: async (ctx, { notionId }) => {
     const userId = await requireUserId(ctx);
     const notion = await ctx.db.get(notionId);
@@ -320,7 +454,82 @@ export const join = mutation({
       throw new Error("This Notion is private. Use its invite link or its join password.");
     }
 
-    return await addMember(ctx, notion, userId);
+    // The approval-required lobby setting (plan.md 3.3). Only the open door is
+    // gated: a member rejoining, and the owner, pass straight through. The
+    // invite link and the name-and-password door have their own mutations and
+    // are never gated, because sharing them is itself the owner's approval.
+    if (!alreadyIn && notion.requiresApproval && notion.createdBy !== userId) {
+      await requestToJoin(ctx, notion, userId);
+      return { status: "requested" as const };
+    }
+
+    await addMember(ctx, notion, userId);
+    return { status: "joined" as const };
+  },
+});
+
+/** The owner's pending queue for an approval-required Notion. */
+export const listJoinRequests = query({
+  args: { notionId: v.id("notions") },
+  handler: async (ctx, { notionId }) => {
+    await requireOwner(ctx, notionId);
+    const requests = await ctx.db
+      .query("joinRequests")
+      .withIndex("by_notion_and_state", (q) => q.eq("notionId", notionId).eq("state", "pending"))
+      .take(100);
+    return await Promise.all(
+      requests.map(async (request) => ({
+        _id: request._id,
+        userId: request.userId,
+        createdAt: request.createdAt,
+        user: publicProfile(await ctx.db.get(request.userId)),
+      })),
+    );
+  },
+});
+
+export const approveJoinRequest = mutation({
+  args: { notionId: v.id("notions"), userId: v.id("users") },
+  handler: async (ctx, { notionId, userId }) => {
+    const ownerId = await requireOwner(ctx, notionId);
+    const notion = await ctx.db.get(notionId);
+    if (!notion) throw new Error("Notion not found");
+
+    const request = await ctx.db
+      .query("joinRequests")
+      .withIndex("by_notion_and_user", (q) => q.eq("notionId", notionId).eq("userId", userId))
+      .unique();
+    if (!request || request.state !== "pending") {
+      throw new Error("No pending request from that person");
+    }
+
+    // addMember still enforces the cap, the closed state, and the end time, so
+    // approving into a full or ended room fails here rather than over-filling.
+    await addMember(ctx, notion, userId);
+    await ctx.db.patch(request._id, {
+      state: "approved",
+      decidedAt: Date.now(),
+      decidedBy: ownerId,
+    });
+  },
+});
+
+export const denyJoinRequest = mutation({
+  args: { notionId: v.id("notions"), userId: v.id("users") },
+  handler: async (ctx, { notionId, userId }) => {
+    const ownerId = await requireOwner(ctx, notionId);
+    const request = await ctx.db
+      .query("joinRequests")
+      .withIndex("by_notion_and_user", (q) => q.eq("notionId", notionId).eq("userId", userId))
+      .unique();
+    if (!request || request.state !== "pending") {
+      throw new Error("No pending request from that person");
+    }
+    await ctx.db.patch(request._id, {
+      state: "denied",
+      decidedAt: Date.now(),
+      decidedBy: ownerId,
+    });
   },
 });
 
@@ -360,6 +569,10 @@ export const inviteePreview = query({
       type: notion.type,
       state: notion.state,
       startsAt: notion.startsAt ?? null,
+      endsAt: notion.endsAt ?? null,
+      houseRules: notion.houseRules ?? null,
+      requiresApproval: notion.requiresApproval === true,
+      sponsorName: notion.sponsor?.businessName ?? null,
       walkMinutes: notion.walkMinutes,
       memberCount: count,
       memberCap: notion.memberCap ?? null,
@@ -442,6 +655,10 @@ export const lobby = query({
       memberCount: await memberCount(ctx, notionId),
       joinName: notion.title,
       startsAt: notion.startsAt ?? null,
+      endsAt: notion.endsAt ?? null,
+      requiresApproval: notion.requiresApproval === true,
+      houseRules: notion.houseRules ?? null,
+      sponsorName: notion.sponsor?.businessName ?? null,
       type: notion.type,
       state: notion.state,
     };
@@ -459,6 +676,9 @@ export const updateLobby = mutation({
     notionId: v.id("notions"),
     memberCap: v.optional(v.union(v.number(), v.null())),
     joinPassword: v.optional(v.union(v.string(), v.null())),
+    requiresApproval: v.optional(v.boolean()),
+    houseRules: v.optional(v.union(v.string(), v.null())),
+    endsAt: v.optional(v.union(v.number(), v.null())),
     rotateInvite: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
@@ -485,6 +705,27 @@ export const updateLobby = mutation({
 
     if (args.joinPassword !== undefined) {
       patch.joinPassword = args.joinPassword === null ? undefined : hashOrThrow(args.joinPassword);
+    }
+
+    if (args.requiresApproval !== undefined) {
+      patch.requiresApproval = args.requiresApproval ? true : undefined;
+    }
+
+    if (args.houseRules !== undefined) {
+      patch.houseRules = args.houseRules === null ? undefined : validateHouseRules(args.houseRules);
+    }
+
+    if (args.endsAt !== undefined) {
+      if (args.endsAt === null) {
+        patch.endsAt = undefined;
+      } else {
+        if (args.endsAt < Date.now()) throw new Error("The end time is in the past");
+        const startsAt = notion.startsAt;
+        if (startsAt !== undefined && args.endsAt <= startsAt) {
+          throw new Error("The end time must be after the start time");
+        }
+        patch.endsAt = args.endsAt;
+      }
     }
 
     // Rotating burns the old link. It is how an owner un-shares a link that

@@ -64,6 +64,7 @@ export function DownForSomething({ location, radiusMeters }: DownForSomethingPro
         memberNames={built.members.filter((m) => m.userId !== userId).map((m) => m.user?.name ?? "someone")}
         leaveInMinutes={built.notion.leaveInMinutes}
         walkMinutes={built.notion.walkMinutes}
+        sponsorName={built.notion.sponsor?.businessName ?? null}
         onJoin={handleJoin}
         joining={joining}
       />

@@ -11,6 +11,9 @@ export const DEFAULT_MEMBER_CAP = 8;
 export const MIN_JOIN_PASSWORD_LENGTH = 4;
 export const MAX_JOIN_PASSWORD_LENGTH = 72;
 
+/** The owner's "house rules" note (plan.md 3.3). A line or two, not an essay. */
+export const HOUSE_RULES_MAX_LENGTH = 500;
+
 /** Long enough that guessing a link is hopeless, short enough to read aloud. */
 export const INVITE_CODE_LENGTH = 12;
 
@@ -36,6 +39,10 @@ export function isValidJoinPassword(password: string): boolean {
     password.length >= MIN_JOIN_PASSWORD_LENGTH &&
     password.length <= MAX_JOIN_PASSWORD_LENGTH
   );
+}
+
+export function isValidHouseRules(text: string): boolean {
+  return text.length <= HOUSE_RULES_MAX_LENGTH;
 }
 
 /** The link the owner shares. Absolute, because it leaves the app. */

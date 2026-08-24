@@ -26,6 +26,8 @@ import type * as places from "../places.js";
 import type * as reviews from "../reviews.js";
 import type * as schedule from "../schedule.js";
 import type * as seed from "../seed.js";
+import type * as sponsorship from "../sponsorship.js";
+import type * as sponsorshipProvider from "../sponsorshipProvider.js";
 import type * as statuses from "../statuses.js";
 import type * as tripPlanner from "../tripPlanner.js";
 import type * as users from "../users.js";
@@ -58,6 +60,8 @@ declare const fullApi: ApiFromModules<{
   reviews: typeof reviews;
   schedule: typeof schedule;
   seed: typeof seed;
+  sponsorship: typeof sponsorship;
+  sponsorshipProvider: typeof sponsorshipProvider;
   statuses: typeof statuses;
   tripPlanner: typeof tripPlanner;
   users: typeof users;
