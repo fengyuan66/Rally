@@ -83,8 +83,32 @@ export default defineSchema({
     // The planned start, epoch ms. `leaveInMinutes` above stays the number the
     // map card reads; this is the wall-clock time the owner actually picked.
     startsAt: v.optional(v.number()),
+    // The planned end, epoch ms. When set, convex/notions.ts refuses a new join
+    // after this time — the activity is over, so a late joiner is turned away.
+    endsAt: v.optional(v.number()),
     // Maximum members including the owner. Absent means no cap.
     memberCap: v.optional(v.number()),
+    // When true, a join from the open door (public discovery) becomes a request
+    // the owner approves, not an immediate membership. An invite link or the
+    // name-and-password door skips this: the owner already handed those out.
+    requiresApproval: v.optional(v.boolean()),
+    // A short note the owner shows every joiner — dress code, what to bring, the
+    // one rule of the room. Length is bounded in convex/notions.ts.
+    houseRules: v.optional(v.string()),
+
+    // Set only on a Business / Sponsored Notion (plan.md 3.2, 3.3). Its presence
+    // is what makes a Notion "business": convex/notions.ts refuses type
+    // "business" without it, and refuses it on any other type. `provider` /
+    // `reference` / `amountCents` are the payment record from the DOCUMENTED
+    // STUB in convex/sponsorshipProvider.ts — no real charge is made yet.
+    sponsor: v.optional(
+      v.object({
+        businessName: v.string(),
+        provider: v.string(),
+        reference: v.string(),
+        amountCents: v.number(),
+      }),
+    ),
     // Set when the owner picked a real OSM place instead of dropping a pin.
     // The name/lat/lng above are copied from it, so the room still reads
     // correctly if the cached `places` row is later evicted.
@@ -151,6 +175,23 @@ export default defineSchema({
     .index("by_notion", ["notionId"])
     .index("by_user", ["userId"])
     .index("by_notion_and_user", ["notionId", "userId"]),
+
+  // One row per person who asked to join an approval-required Notion (the
+  // `requiresApproval` lobby setting above). A row lives only on the open-door
+  // path; invite-link and name-and-password joins never make one, because the
+  // owner already granted those. The row is not a membership — the owner turns
+  // a `pending` row into a `members` row with `notions.approveJoinRequest`.
+  joinRequests: defineTable({
+    notionId: v.id("notions"),
+    userId: v.id("users"),
+    state: v.union(v.literal("pending"), v.literal("approved"), v.literal("denied")),
+    createdAt: v.number(),
+    decidedAt: v.optional(v.number()),
+    decidedBy: v.optional(v.id("users")),
+  })
+    .index("by_notion", ["notionId"])
+    .index("by_notion_and_user", ["notionId", "userId"])
+    .index("by_notion_and_state", ["notionId", "state"]),
 
   // One check-in per member per Notion (plan.md §5). A row is created in
   // "pending" the moment a user joins; the user moves it to "arrived" with a

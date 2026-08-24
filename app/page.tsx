@@ -316,6 +316,8 @@ export default function Home() {
                 leaveInMinutes={selectedNotion.notion.leaveInMinutes}
                 walkMinutes={walkingRoute ? Math.max(1, Math.ceil(walkingRoute.durationSeconds / 60)) : null}
                 walkingRouteError={walkingRouteError}
+                sponsorName={selectedNotion.notion.sponsor?.businessName ?? null}
+                requiresApproval={selectedNotion.notion.requiresApproval === true}
                 onJoin={handleJoinSelectedNotion}
                 joining={joiningSelectedNotion}
               />

@@ -169,7 +169,21 @@ The board does not set a build order. This order is this document's own suggesti
   **The app does not store the user's latitude and longitude for a check-in.** The browser gives the coordinates to the mutation, the mutation makes the distance from them, and the mutation writes only the distance. One number per Notion per user, and no track of where a user was at any other time.
 - **AI status input:** what counts as a user "status" for the AI Notion builder — a direct tap from the user, or a guess by the app? Where does the first pool of active users come from before the app has many users in one area?
 - **Contact sharing:** the exact steps for the opt-in in section 3.6, and whether a user can turn sharing off after the fact.
-- **Business Notion rules:** how a Business / Sponsored Notion looks different from a user Notion on screen, and what settings the lobby system in section 3.3 actually gives to the owner.
+- **Business Notion rules — DECIDED.** The decision is below. It answers both parts of the question: how a Business / Sponsored Notion looks different on screen, and what the lobby gives the owner.
+
+  **Who may make one.** A Business Notion shows on the map to every nearby stranger, the same as a Public Notion. So it uses the same gate: the creator must pass the ID check from section 3.5. On top of that, the creator must pay for the listing. Both rules run on the server ([convex/notions.ts](convex/notions.ts) and [convex/sponsorship.ts](convex/sponsorship.ts)), not only in the form.
+
+  **The payment is a stub.** Rally has no payment vendor yet. [convex/sponsorshipProvider.ts](convex/sponsorshipProvider.ts) fakes the charge. It follows the same pattern as the ID-check stub in section 3.5: the vendor hides behind one interface, and the rest of the app sees only the decision and an opaque reference. No real money moves. To go live, replace that one file. The Notion stores the business name, the provider name, the reference, and the amount — never a card number.
+
+  **How it looks different.** A Business Notion has its own pin color on the map (orange). Its preview card and its room header show a "Sponsored" badge with the business name. A Public or Private Notion shows neither. This is the only visible difference; the join flow is the same.
+
+  **What the lobby gives the owner.** The owner of any Notion controls these settings (section 3.3). Each setting is optional, so an AI-made Notion and the demo seed keep working with none of them set:
+  - a member cap (the first setting, already shipped in M4);
+  - an approval-required join. When on, a person who finds the Notion on the map asks first, and the owner lets them in. The invite link and the name-and-password door skip this, because the owner already gave those out;
+  - an end time. After it, nobody new can join;
+  - a short "house rules" note, shown to everyone who joins;
+  - a join password, and a way to burn the invite link (both shipped in M4).
+  Every rule runs on the server. A member cap cannot go below the people already in the room, and an approval into a full or ended room fails the same way a direct join does.
 
 
 ---
@@ -244,12 +258,10 @@ Add outside connections to Discord and other social apps. Add Business / Sponsor
 *Done when:* the web app proves the core loop with real users, and the mobile decision has evidence behind it.
 
 **What has shipped toward this milestone:**
-- The `notions` schema already carries `"business"` as a third Notion type (`convex/schema.ts`), and [components/RallyMap.tsx](components/RallyMap.tsx) already renders it in its own pin color. This is groundwork only — see below.
-- The lobby's member cap (see M4) is the one piece of "robust customisation" (section 3.3) that exists today.
+- ✅ **Business / Sponsored Notions.** The full flow now exists. A creator makes one in [components/CreateNotion.tsx](components/CreateNotion.tsx) with the new "Business" visibility option and a business-name field. The gate mirrors the Public gate: the creator must pass the ID check, and must pay for the listing. The payment is a DOCUMENTED STUB in [convex/sponsorshipProvider.ts](convex/sponsorshipProvider.ts), in the same style as the ID-check stub — swap one file for a real vendor. The create path runs through the [convex/sponsorship.ts](convex/sponsorship.ts) action, which authorizes the (stubbed) charge and then calls `createInternal`; [convex/notions.ts](convex/notions.ts) refuses type `"business"` without a payment record, and refuses it on any other type. On screen, a Business Notion keeps its orange map pin ([components/RallyMap.tsx](components/RallyMap.tsx)) and now also shows a "Sponsored" badge with the business name on its card ([components/NotionCard.tsx](components/NotionCard.tsx)) and in its room header ([app/notion/[id]/page.tsx](app/notion/[id]/page.tsx)). Section 5's open question is answered there.
+- ✅ **Rest of the lobby system.** Section 3.3's "robust customisation" is now more than the member cap. The owner also controls an approval-required join, an activity end time, and a short house-rules note — all optional fields on `notions` ([convex/schema.ts](convex/schema.ts)), all enforced on the server in [convex/notions.ts](convex/notions.ts), all set at creation in [components/CreateNotion.tsx](components/CreateNotion.tsx) and edited later by the owner in [components/InvitePanel.tsx](components/InvitePanel.tsx). Approval-required joins use a new `joinRequests` table: a person who finds the Notion on the map asks first, and the owner approves or declines from the invite tab; the invite link and the name-and-password door skip the queue.
 
 **What is still open, in build order:**
-- ⬜ **Business / Sponsored Notions.** The type exists in the schema and on the map, but [components/CreateNotion.tsx](components/CreateNotion.tsx) only offers `private` / `public` — there is no flow to create, pay for, sponsor, or visually distinguish a business Notion on screen, and section 5's open question ("how a Business Notion looks different… what settings the lobby system actually gives to the owner") is still unanswered.
-- ⬜ **Rest of the lobby system.** Section 3.3's "robust customisation" is only the member cap so far. No other owner-side room settings exist yet.
 - ⬜ **Outside connections.** No Discord integration, and no other social-app connection, exists anywhere in the codebase.
 - ⬜ **Opt-in contact sharing (section 3.6).** Not built. No mutation, table, or UI lets a user share contact details with chosen Notion members after a room closes.
 - ⬜ **Mobile (React Native) evaluation.** Not started. The web MVP has not yet been evaluated with real users, which section 5's remaining open question ("AI status input" — where the first pool of active users comes from) also depends on.
