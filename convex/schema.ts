@@ -188,6 +188,37 @@ export default defineSchema({
     createdAt: v.number(),
   }).index("by_notion", ["notionId"]),
 
+  // Opt-in contact sharing after a Notion (plan.md section 3.6). One row per
+  // (notion, fromUser, toUser) triple: the sharer's explicit, per-member choice
+  // to expose contact details to one other member of that same Notion. The
+  // default is share-nothing — a row exists only because the sharer created it.
+  //
+  // The `fields` values are what the sharer TYPED and CONFIRMED, not a mirror of
+  // the auth `users` row: the app never silently forwards someone's auth email.
+  // Every field is optional, so a share can carry any subset the sharer picked.
+  // Revoking deletes the row; the query in convex/contacts.ts returns a row only
+  // to the one user it was shared WITH. All of this is enforced server-side.
+  contactShares: defineTable({
+    notionId: v.id("notions"),
+    fromUserId: v.id("users"),
+    toUserId: v.id("users"),
+    fields: v.object({
+      email: v.optional(v.string()),
+      phone: v.optional(v.string()),
+      social: v.optional(v.string()),
+    }),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_notion", ["notionId"])
+    // Every contact the caller has chosen to give out in this Notion.
+    .index("by_notion_and_from", ["notionId", "fromUserId"])
+    // Every contact that was shared WITH the caller in this Notion — the only
+    // rows the caller is ever allowed to read the values of.
+    .index("by_notion_and_to", ["notionId", "toUserId"])
+    // The uniqueness key: one share row per sharer per recipient per Notion.
+    .index("by_notion_and_from_and_to", ["notionId", "fromUserId", "toUserId"]),
+
   // Accountability after the activity (plan.md section 3.5, M3). One row per
   // (notion, reviewer, subject) triple: a review is always tied to one
   // specific Notion, never a free-floating rating of a person. Every

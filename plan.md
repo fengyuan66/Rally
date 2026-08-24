@@ -168,7 +168,13 @@ The board does not set a build order. This order is this document's own suggesti
 
   **The app does not store the user's latitude and longitude for a check-in.** The browser gives the coordinates to the mutation, the mutation makes the distance from them, and the mutation writes only the distance. One number per Notion per user, and no track of where a user was at any other time.
 - **AI status input:** what counts as a user "status" for the AI Notion builder — a direct tap from the user, or a guess by the app? Where does the first pool of active users come from before the app has many users in one area?
-- **Contact sharing:** the exact steps for the opt-in in section 3.6, and whether a user can turn sharing off after the fact.
+- **Contact sharing — DECIDED.** The board left the exact opt-in steps open, and section 3.6 asked whether a user can turn sharing off after the fact. Both questions now have an answer, and the feature is built (see M5).
+
+  **The exact opt-in steps.** The option shows only after the Notion closes, on the room's "📇 Contacts" tab. The default is share-nothing: the app shows no contact detail until the user acts. For each other member, the user selects "Share contact," types the details to expose, and selects "Share." A contact detail is one of three fields — an email, a phone number, or one social handle. The user picks the member and the fields each time. The user can fill the email field from the account email with one button, but must confirm it first. The app never sends an auth email on its own. A member reads a detail only if another member shared that detail with that member.
+
+  **Turn sharing off after the fact.** Yes. Each share is revocable. The user selects "Revoke" to remove a share, or edits a share to expose fewer fields. The server deletes the row, so the detail no longer goes to that member.
+
+  **What the app stores.** The `contactShares` table holds one row per (Notion, sharer, recipient). Each row holds only the fields the sharer typed and confirmed — never a copy of an auth email the user did not choose. The query returns a row only to the recipient the sharer named.
 - **Business Notion rules:** how a Business / Sponsored Notion looks different from a user Notion on screen, and what settings the lobby system in section 3.3 actually gives to the owner.
 
 
@@ -251,7 +257,7 @@ Add outside connections to Discord and other social apps. Add Business / Sponsor
 - ⬜ **Business / Sponsored Notions.** The type exists in the schema and on the map, but [components/CreateNotion.tsx](components/CreateNotion.tsx) only offers `private` / `public` — there is no flow to create, pay for, sponsor, or visually distinguish a business Notion on screen, and section 5's open question ("how a Business Notion looks different… what settings the lobby system actually gives to the owner") is still unanswered.
 - ⬜ **Rest of the lobby system.** Section 3.3's "robust customisation" is only the member cap so far. No other owner-side room settings exist yet.
 - ⬜ **Outside connections.** No Discord integration, and no other social-app connection, exists anywhere in the codebase.
-- ⬜ **Opt-in contact sharing (section 3.6).** Not built. No mutation, table, or UI lets a user share contact details with chosen Notion members after a room closes.
+- ✅ **Opt-in contact sharing (section 3.6).** Built. The `contactShares` table ([convex/schema.ts](convex/schema.ts)) holds each sharer's per-member, per-field choice, keyed by (Notion, sharer, recipient). [convex/contacts.ts](convex/contacts.ts) has the `share`, `revoke`, and `forNotion` functions. Every rule is server-side: a user shares only their own details, only with a fellow member of a closed Notion, and reads a detail only if another member shared it with that user — the default is share-nothing. The UI is [components/ContactSharePanel.tsx](components/ContactSharePanel.tsx), on the closed-only "📇 Contacts" tab in [app/notion/[id]/page.tsx](app/notion/[id]/page.tsx). The two open questions for section 3.6 are answered in section 5 ("Contact sharing — DECIDED").
 - ⬜ **Mobile (React Native) evaluation.** Not started. The web MVP has not yet been evaluated with real users, which section 5's remaining open question ("AI status input" — where the first pool of active users comes from) also depends on.
 
 ---
