@@ -19,7 +19,8 @@ import { CheckInPanel } from "@/components/CheckInPanel";
 import { InvitePanel } from "@/components/InvitePanel";
 import { ConnectionsPanel } from "@/components/ConnectionsPanel";
 import { LeaveNotion } from "@/components/LeaveNotion";
-import type { NotionPin, StatusPin, WalkingRoute } from "@/components/RallyMap";
+import { MapToolbar, type MapTool, type PinKind } from "@/components/MapToolbar";
+import type { MapPin, NotionPin, StatusPin, WalkingRoute } from "@/components/RallyMap";
 
 const RallyMap = dynamic(() => import("@/components/RallyMap"), { ssr: false });
 
@@ -51,6 +52,8 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
   const [draft, setDraft] = useState("");
   const [tab, setTab] = useState<TabId | null>(null);
   const [walkingRoute, setWalkingRoute] = useState<WalkingRoute | null>(null);
+  const [mapTool, setMapTool] = useState<MapTool>("select");
+  const [pinKind, setPinKind] = useState<PinKind>("waypoint");
 
   const data = useQuery(api.notions.get, { notionId });
   const { userId } = useCurrentUser();
@@ -75,6 +78,8 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
   const close = useMutation(api.notions.close);
   // Member-only on the server, so it waits on the same gate the tools do.
   const geofence = useQuery(api.checkins.geofence, isMember ? { notionId } : "skip");
+  const mapPins = useQuery(api.mapFeatures.listPins, isMember ? { notionId } : "skip");
+  const addPin = useMutation(api.mapFeatures.addPin);
 
   useEffect(() => {
     if (!location || !data) {
@@ -198,6 +203,17 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
     title: entry.title,
     type: entry.type,
   }));
+  const roomMapPins: MapPin[] = (mapPins ?? []).map((pin) => ({
+    id: pin._id,
+    kind: pin.kind,
+    lat: pin.lat,
+    lng: pin.lng,
+    label: pin.label,
+  }));
+
+  async function handleMapClick(pick: { lat: number; lng: number }) {
+    await addPin({ notionId, kind: pinKind, lat: pick.lat, lng: pick.lng });
+  }
 
   async function handleSend() {
     const body = draft.trim();
@@ -223,11 +239,21 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
           }}
           walkingRoute={walkingRoute}
           checkInGeofence={notion.state !== "closed" ? geofence ?? null : null}
+          mapPins={roomMapPins}
+          pickingPin={mapTool === "addPin"}
+          onMapClick={handleMapClick}
+        />
+        <MapToolbar
+          notionId={notionId}
+          tool={mapTool}
+          onToolChange={setMapTool}
+          pinKind={pinKind}
+          onPinKindChange={setPinKind}
         />
         {!sidebarOpen && (
           <button
             onClick={() => setSidebarOpen(true)}
-            className="absolute left-4 top-4 rounded-xl border border-neutral-200 bg-white px-3 py-2 text-sm font-semibold shadow-lg"
+            className="absolute right-4 top-4 rounded-xl border border-neutral-200 bg-white px-3 py-2 text-sm font-semibold shadow-lg"
           >
             ☰ Open controls
           </button>
