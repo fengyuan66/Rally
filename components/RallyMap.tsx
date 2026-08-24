@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { PLACE_CATEGORY_COLORS, PLACE_FALLBACK_COLOR, categoryById } from "@/lib/places";
@@ -51,6 +51,35 @@ export interface WalkingRoute {
   durationSeconds: number;
 }
 
+// Co-create map route drawing (CM2/CM3, DOCUMENTATION/collabmap.md). A
+// "freedraw" path is raw pointer input, never snapped to roads. A "drawn"
+// path is a click-placed vertex list that was road-snapped (convex
+// mapFeatures.snapRoute) before being saved. An "auto" path is ORS walking
+// directions generated end-to-end between two points.
+export type RouteMode = "freedraw" | "drawn" | "auto";
+
+// The active drawing tool. Distinct from RouteMode: the click-to-draw TOOL
+// is called "draw" in the UI, but once its vertices are snapped and saved
+// they become a route in "drawn" MODE — the tool name and the saved mode
+// intentionally read differently so the two are never confused in code.
+type DrawTool = "none" | "freedraw" | "draw" | "auto";
+
+export interface MapRoute {
+  id: string;
+  mode: RouteMode;
+  coordinates: { lat: number; lng: number }[];
+  distanceMeters?: number;
+  durationSeconds?: number;
+  label?: string;
+  color?: string;
+}
+
+/** A freshly finalized freedraw or auto-route path, not yet saved. */
+export interface RouteDraft {
+  mode: "freedraw" | "auto";
+  coordinates: { lat: number; lng: number }[];
+}
+
 const NOTION_COLOR: Record<NotionPin["type"], string> = {
   public: "#16a34a",
   private: "#7c3aed",
@@ -81,6 +110,32 @@ const GEOFENCE_FILL_LAYER_ID = "checkin-geofence-fill";
 const GEOFENCE_OUTLINE_LAYER_ID = "checkin-geofence-outline";
 const ROUTE_SOURCE_ID = "route-line";
 const ROUTE_LAYER_ID = "route-line-layer";
+
+// Saved co-create routes (CM2/CM3) — one source, two layers filtered by mode
+// so freedraw reads as a loose sketch and drawn/auto read as real paths.
+const MAP_ROUTES_SOURCE_ID = "map-routes";
+const MAP_ROUTES_DASHED_LAYER_ID = "map-routes-freedraw";
+const MAP_ROUTES_SOLID_LAYER_ID = "map-routes-solid";
+// The in-progress stroke/vertex list while a tool is active, cleared on
+// finalize or cancel.
+const DRAW_PREVIEW_SOURCE_ID = "route-draw-preview";
+const DRAW_PREVIEW_LAYER_ID = "route-draw-preview-layer";
+const DRAW_VERTICES_SOURCE_ID = "route-draw-vertices";
+const DRAW_VERTICES_LAYER_ID = "route-draw-vertices-layer";
+const DRAW_PREVIEW_COLOR = "#f97316";
+// A route without an explicit color falls back to one of these by mode.
+const ROUTE_MODE_COLOR: Record<RouteMode, string> = {
+  freedraw: "#9333ea",
+  drawn: "#2563eb",
+  auto: "#16a34a",
+};
+// Freedraw is never snapped, so its distance can't be shown as an ETA —
+// only drawn/auto routes get a label.
+const ROUTE_MODE_LABEL: Record<RouteMode, string> = {
+  freedraw: "Freedraw",
+  drawn: "Drawn route",
+  auto: "Auto route",
+};
 
 // --- Geo helpers (no turf/deps — plain haversine math) ---
 
@@ -146,6 +201,20 @@ function formatDistance(m: number): string {
 function formatRouteLabel(route: WalkingRoute): string {
   const minutes = Math.max(1, Math.ceil(route.durationSeconds / 60));
   return `${formatDistance(route.distanceMeters)} · ${minutes} min walk`;
+}
+
+function mapRoutesGeoJson(routes: MapRoute[]) {
+  return {
+    type: "FeatureCollection" as const,
+    features: routes.map((r) => ({
+      type: "Feature" as const,
+      properties: { id: r.id, mode: r.mode, color: r.color ?? ROUTE_MODE_COLOR[r.mode] },
+      geometry: {
+        type: "LineString" as const,
+        coordinates: r.coordinates.map((p) => [p.lng, p.lat]),
+      },
+    })),
+  };
 }
 
 function placesGeoJson(places: PlacePin[]) {
@@ -256,6 +325,25 @@ interface RallyMapProps {
    * here reads or watches the user's location. Omit/null to hide it.
    */
   checkInGeofence?: { lat: number; lng: number; radiusMeters: number } | null;
+
+  /**
+   * Saved routes for this Notion's shared map (CM2/CM3, plan.md/collabmap.md).
+   * Passing this (even `[]`) turns on the freedraw/click-to-draw/auto-route
+   * toolbar; omit it to hide route drawing entirely (e.g. on the home map,
+   * which has no single Notion to attach routes to).
+   *
+   * TODO(CM1 merge): this floating control cluster is meant to move into
+   * CM1's MapToolbar component once that lands — it's a standalone stand-in
+   * built in a parallel worktree that doesn't have that component yet.
+   */
+  mapRoutes?: MapRoute[];
+  /** A finalized freedraw or auto-route path, ready to hand to `mapFeatures.addRoute` (auto still needs a walking-directions call first). */
+  onSaveRoute?: (draft: RouteDraft) => void;
+  /** Finalized click-to-draw vertices; the caller should road-snap them (`mapFeatures.snapRoute`) before saving. */
+  onRequestSnap?: (vertices: { lat: number; lng: number }[]) => void;
+  /** True while a requested snap is in flight, so the click-to-draw tool can show a loading state. */
+  snapping?: boolean;
+  onDeleteRoute?: (routeId: string) => void;
 }
 
 export default function RallyMap({
@@ -270,6 +358,11 @@ export default function RallyMap({
   pickingMeetingPlace,
   onMeetingPlacePick,
   checkInGeofence,
+  mapRoutes,
+  onSaveRoute,
+  onRequestSnap,
+  snapping,
+  onDeleteRoute,
 }: RallyMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -301,6 +394,24 @@ export default function RallyMap({
   onMeetingPlacePickRef.current = onMeetingPlacePick;
   const checkInGeofenceRef = useRef(checkInGeofence);
   checkInGeofenceRef.current = checkInGeofence;
+  const mapRoutesRef = useRef(mapRoutes);
+  mapRoutesRef.current = mapRoutes;
+  const onSaveRouteRef = useRef(onSaveRoute);
+  onSaveRouteRef.current = onSaveRoute;
+  const onRequestSnapRef = useRef(onRequestSnap);
+  onRequestSnapRef.current = onRequestSnap;
+  const routeLabelMarkersRef = useRef<Map<string, maplibregl.Marker>>(new Map());
+
+  // Co-create route drawing (CM2/CM3). `activeTool` is mirrored into a ref so
+  // the map's event handlers — registered once on mount — always see the
+  // latest value without having to be re-attached.
+  const [activeTool, setActiveTool] = useState<DrawTool>("none");
+  const activeToolRef = useRef(activeTool);
+  activeToolRef.current = activeTool;
+  const isFreedrawingRef = useRef(false);
+  const freedrawPointsRef = useRef<{ lat: number; lng: number }[]>([]);
+  const drawVerticesRef = useRef<{ lat: number; lng: number }[]>([]);
+  const autoPointsRef = useRef<{ lat: number; lng: number }[]>([]);
 
   // Renders the radius circle (and its drag handle) around `center` at `meters`.
   // Called on init, on you-marker moves, and whenever radiusMeters changes.
@@ -417,6 +528,69 @@ export default function RallyMap({
     routeLabelRef.current.getElement().textContent = formatRouteLabel(route);
   };
 
+  // Renders every saved co-create route plus a distance/ETA label on each
+  // drawn/auto one (freedraw never gets a label — it was never measured).
+  const renderMapRoutes = (map: maplibregl.Map, routes: MapRoute[]) => {
+    if (!map.isStyleLoaded()) return;
+    const source = map.getSource(MAP_ROUTES_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+    source?.setData(mapRoutesGeoJson(routes));
+
+    const markers = routeLabelMarkersRef.current;
+    const seen = new Set<string>();
+    for (const r of routes) {
+      if (r.mode === "freedraw" || r.distanceMeters == null || r.durationSeconds == null) continue;
+      const midpoint = r.coordinates[Math.floor(r.coordinates.length / 2)];
+      if (!midpoint) continue;
+      seen.add(r.id);
+      const text = formatRouteLabel({ coordinates: [], distanceMeters: r.distanceMeters, durationSeconds: r.durationSeconds });
+      let marker = markers.get(r.id);
+      if (!marker) {
+        const el = document.createElement("div");
+        el.className =
+          "rounded-full bg-white px-2 py-0.5 text-xs font-medium text-neutral-800 shadow border border-neutral-200 whitespace-nowrap pointer-events-none";
+        marker = new maplibregl.Marker({ element: el, anchor: "center" })
+          .setLngLat([midpoint.lng, midpoint.lat])
+          .addTo(map);
+        markers.set(r.id, marker);
+      } else {
+        marker.setLngLat([midpoint.lng, midpoint.lat]);
+      }
+      marker.getElement().textContent = text;
+    }
+    for (const [id, marker] of markers) {
+      if (!seen.has(id)) {
+        marker.remove();
+        markers.delete(id);
+      }
+    }
+  };
+
+  // Clears the in-progress stroke/vertex preview (not the saved routes layer).
+  const clearDrawPreview = (map: maplibregl.Map) => {
+    if (!map.isStyleLoaded()) return;
+    const previewSource = map.getSource(DRAW_PREVIEW_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+    previewSource?.setData({ type: "FeatureCollection", features: [] });
+    const verticesSource = map.getSource(DRAW_VERTICES_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+    verticesSource?.setData({ type: "FeatureCollection", features: [] });
+  };
+
+  // Cancels whatever tool is mid-stroke: dropped on tool switch, Escape, or
+  // right after a finalize hands its points off to the caller.
+  const resetDrawState = (map: maplibregl.Map) => {
+    isFreedrawingRef.current = false;
+    freedrawPointsRef.current = [];
+    drawVerticesRef.current = [];
+    autoPointsRef.current = [];
+    map.dragPan.enable();
+    clearDrawPreview(map);
+  };
+
+  const finalizeDraw = (map: maplibregl.Map) => {
+    const vertices = drawVerticesRef.current;
+    resetDrawState(map);
+    if (vertices.length >= 2) onRequestSnapRef.current?.(vertices);
+  };
+
   // Map init + geolocation. Runs once.
   useEffect(() => {
     if (!containerRef.current) return;
@@ -483,6 +657,40 @@ export default function RallyMap({
         skipNextMapClickRef.current = false;
         return;
       }
+      const tool = activeToolRef.current;
+      if (tool === "draw") {
+        const point = { lat: e.lngLat.lat, lng: e.lngLat.lng };
+        drawVerticesRef.current = [...drawVerticesRef.current, point];
+        const verticesSource = map.getSource(DRAW_VERTICES_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+        verticesSource?.setData({
+          type: "FeatureCollection",
+          features: drawVerticesRef.current.map((p) => ({
+            type: "Feature" as const,
+            properties: {},
+            geometry: { type: "Point" as const, coordinates: [p.lng, p.lat] },
+          })),
+        });
+        return;
+      }
+      if (tool === "auto") {
+        const point = { lat: e.lngLat.lat, lng: e.lngLat.lng };
+        const verticesSource = map.getSource(DRAW_VERTICES_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+        if (autoPointsRef.current.length === 0) {
+          autoPointsRef.current = [point];
+          verticesSource?.setData({
+            type: "FeatureCollection",
+            features: [{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [point.lng, point.lat] } }],
+          });
+        } else {
+          const first = autoPointsRef.current[0];
+          resetDrawState(map);
+          onSaveRouteRef.current?.({ mode: "auto", coordinates: [first, point] });
+        }
+        return;
+      }
+      // Freedraw only responds to a Shift+drag (mousedown/mousemove/mouseup
+      // below), never a plain click.
+      if (tool === "freedraw") return;
       // The explicit picker mode makes a regular click reliable on touchpads
       // and browsers that do not preserve Shift on a MapLibre click event.
       // Shift+click remains supported; Ctrl+click still moves only "you".
@@ -497,6 +705,76 @@ export default function RallyMap({
       if (!e.originalEvent.ctrlKey) return;
       placeYouMarker(e.lngLat.lat, e.lngLat.lng);
       onLocateRef.current({ lat: e.lngLat.lat, lng: e.lngLat.lng });
+    });
+
+    // Freedraw: Shift+drag sketches a raw, never-snapped path.
+    map.on("mousedown", (e) => {
+      if (activeToolRef.current !== "freedraw" || !e.originalEvent.shiftKey) return;
+      e.preventDefault();
+      isFreedrawingRef.current = true;
+      map.dragPan.disable();
+      freedrawPointsRef.current = [{ lat: e.lngLat.lat, lng: e.lngLat.lng }];
+    });
+
+    map.on("mousemove", (e) => {
+      const tool = activeToolRef.current;
+      if (tool === "freedraw") {
+        if (!isFreedrawingRef.current) return;
+        const point = { lat: e.lngLat.lat, lng: e.lngLat.lng };
+        const last = freedrawPointsRef.current[freedrawPointsRef.current.length - 1];
+        // Throttle by distance rather than time — keeps the point count
+        // reasonable regardless of frame rate or drag speed.
+        if (last && haversineMeters(last.lat, last.lng, point.lat, point.lng) < 3) return;
+        freedrawPointsRef.current = [...freedrawPointsRef.current, point];
+        const source = map.getSource(DRAW_PREVIEW_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+        source?.setData({
+          type: "FeatureCollection",
+          features: [{
+            type: "Feature",
+            properties: {},
+            geometry: { type: "LineString", coordinates: freedrawPointsRef.current.map((p) => [p.lng, p.lat]) },
+          }],
+        });
+        return;
+      }
+      if (tool === "draw" && drawVerticesRef.current.length > 0) {
+        const coords = [...drawVerticesRef.current, { lat: e.lngLat.lat, lng: e.lngLat.lng }].map((p) => [p.lng, p.lat]);
+        const source = map.getSource(DRAW_PREVIEW_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+        source?.setData({
+          type: "FeatureCollection",
+          features: [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: coords } }],
+        });
+        return;
+      }
+      if (tool === "auto" && autoPointsRef.current.length === 1) {
+        const a = autoPointsRef.current[0];
+        const source = map.getSource(DRAW_PREVIEW_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+        source?.setData({
+          type: "FeatureCollection",
+          features: [{
+            type: "Feature",
+            properties: {},
+            geometry: { type: "LineString", coordinates: [[a.lng, a.lat], [e.lngLat.lng, e.lngLat.lat]] },
+          }],
+        });
+      }
+    });
+
+    map.on("mouseup", () => {
+      if (activeToolRef.current !== "freedraw" || !isFreedrawingRef.current) return;
+      const points = freedrawPointsRef.current;
+      resetDrawState(map);
+      if (points.length >= 2) onSaveRouteRef.current?.({ mode: "freedraw", coordinates: points });
+    });
+
+    // Double-click finalizes a click-to-draw path (Enter does too — see the
+    // keydown listener in the effect below). Zoom-on-dblclick is disabled
+    // for the duration of that tool (see the activeTool effect) so this
+    // isn't fighting MapLibre's own handler.
+    map.on("dblclick", (e) => {
+      if (activeToolRef.current !== "draw") return;
+      e.preventDefault();
+      finalizeDraw(map);
     });
 
     map.on("load", () => {
@@ -666,6 +944,44 @@ export default function RallyMap({
         paint: { "line-color": "#2563eb", "line-width": 3, "line-dasharray": [1, 1.5] },
       });
 
+      // Saved co-create routes (CM2/CM3) — one source, dashed layer filtered
+      // to freedraw and a solid layer for everything road-snapped/generated.
+      map.addSource(MAP_ROUTES_SOURCE_ID, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({
+        id: MAP_ROUTES_DASHED_LAYER_ID,
+        type: "line",
+        source: MAP_ROUTES_SOURCE_ID,
+        filter: ["==", ["get", "mode"], "freedraw"],
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": ["get", "color"], "line-width": 3, "line-dasharray": [2, 1.5] },
+      });
+      map.addLayer({
+        id: MAP_ROUTES_SOLID_LAYER_ID,
+        type: "line",
+        source: MAP_ROUTES_SOURCE_ID,
+        filter: ["!=", ["get", "mode"], "freedraw"],
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": ["get", "color"], "line-width": 3 },
+      });
+
+      // In-progress draw preview: the rubber-band stroke/line plus
+      // click-to-draw vertex dots. Cleared on finalize or cancel.
+      map.addSource(DRAW_PREVIEW_SOURCE_ID, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({
+        id: DRAW_PREVIEW_LAYER_ID,
+        type: "line",
+        source: DRAW_PREVIEW_SOURCE_ID,
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": DRAW_PREVIEW_COLOR, "line-width": 2, "line-dasharray": [1, 1] },
+      });
+      map.addSource(DRAW_VERTICES_SOURCE_ID, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({
+        id: DRAW_VERTICES_LAYER_ID,
+        type: "circle",
+        source: DRAW_VERTICES_SOURCE_ID,
+        paint: { "circle-color": DRAW_PREVIEW_COLOR, "circle-radius": 4, "circle-stroke-width": 2, "circle-stroke-color": "#ffffff" },
+      });
+
       mapLoadedRef.current = true;
 
       // Paint with whatever data has arrived by now.
@@ -684,6 +1000,7 @@ export default function RallyMap({
       renderRadiusCircle(map, youLocationRef.current, radiusMetersRef.current);
       renderRoute(map, walkingRouteRef.current);
       renderGeofence(map, checkInGeofenceRef.current);
+      renderMapRoutes(map, mapRoutesRef.current ?? []);
     });
 
     let hasLocated = false;
@@ -727,12 +1044,24 @@ export default function RallyMap({
 
     if (geolocationWatchId === null) onLocateRef.current(null);
 
+    // Enter finalizes a click-to-draw path (mirrors the dblclick handler
+    // above); Escape cancels whatever tool is mid-stroke.
+    const handleKeydown = (e: KeyboardEvent) => {
+      if (e.key === "Enter" && activeToolRef.current === "draw") {
+        finalizeDraw(map);
+      } else if (e.key === "Escape" && activeToolRef.current !== "none") {
+        resetDrawState(map);
+      }
+    };
+    window.addEventListener("keydown", handleKeydown);
+
     return () => {
       mapLoadedRef.current = false;
       placePopupRef.current?.remove();
       placePopupRef.current = null;
       if (geolocationWatchId !== null) navigator.geolocation.clearWatch(geolocationWatchId);
       resizeObserver.disconnect();
+      window.removeEventListener("keydown", handleKeydown);
       map.remove();
       mapRef.current = null;
     };
@@ -770,12 +1099,36 @@ export default function RallyMap({
     }
   }, [places]);
 
-  // A direct visual cue that the next map click selects the meeting place.
+  // A direct visual cue that the next map click selects the meeting place —
+  // or, now, does whatever the active route-drawing tool does.
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    map.getCanvas().style.cursor = pickingMeetingPlace ? "crosshair" : "";
-  }, [pickingMeetingPlace]);
+    map.getCanvas().style.cursor = pickingMeetingPlace || activeTool !== "none" ? "crosshair" : "";
+  }, [pickingMeetingPlace, activeTool]);
+
+  // Switching tools (or turning them all off) drops whatever was mid-stroke
+  // and toggles off MapLibre's own double-click-to-zoom while click-to-draw
+  // is active, since a double-click there means "finish the path".
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    resetDrawState(map);
+    if (activeTool === "draw") {
+      map.doubleClickZoom.disable();
+    } else {
+      map.doubleClickZoom.enable();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTool]);
+
+  // Saved co-create routes — redraw whenever the caller's list changes.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapLoadedRef.current) return;
+    renderMapRoutes(map, mapRoutes ?? []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapRoutes]);
 
   // Notion pins, colored by type.
   useEffect(() => {
@@ -817,5 +1170,64 @@ export default function RallyMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [checkInGeofence?.lat, checkInGeofence?.lng, checkInGeofence?.radiusMeters]);
 
-  return <div ref={containerRef} className="h-full w-full" />;
+  return (
+    <div className="relative h-full w-full">
+      <div ref={containerRef} className="h-full w-full" />
+      {mapRoutes !== undefined && (
+        <div className="absolute bottom-4 left-4 z-10 flex max-w-72 flex-col gap-2 rounded-xl border border-neutral-200 bg-white/95 p-3 text-xs shadow-lg backdrop-blur">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-neutral-400">
+            Map routes <span className="font-normal normal-case">(temporary — folds into the map toolbar)</span>
+          </p>
+          <div className="flex gap-1">
+            <button
+              type="button"
+              onClick={() => setActiveTool((t) => (t === "freedraw" ? "none" : "freedraw"))}
+              className={`rounded-lg border px-2 py-1 font-medium ${activeTool === "freedraw" ? "border-purple-600 bg-purple-50 text-purple-700" : "border-neutral-300 text-neutral-700"}`}
+            >
+              ✏️ Freedraw
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTool((t) => (t === "draw" ? "none" : "draw"))}
+              className={`rounded-lg border px-2 py-1 font-medium ${activeTool === "draw" ? "border-blue-600 bg-blue-50 text-blue-700" : "border-neutral-300 text-neutral-700"}`}
+            >
+              📍 Draw
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTool((t) => (t === "auto" ? "none" : "auto"))}
+              className={`rounded-lg border px-2 py-1 font-medium ${activeTool === "auto" ? "border-green-600 bg-green-50 text-green-700" : "border-neutral-300 text-neutral-700"}`}
+            >
+              🧭 Auto-route
+            </button>
+          </div>
+          {activeTool === "freedraw" && <p className="text-neutral-500">Hold Shift and drag to sketch a path. Release to save it.</p>}
+          {activeTool === "draw" && (
+            <p className="text-neutral-500">
+              Click to add points, double-click or Enter to finish, Esc to cancel.
+              {snapping ? " Snapping to roads…" : ""}
+            </p>
+          )}
+          {activeTool === "auto" && <p className="text-neutral-500">Click a start point, then an end point.</p>}
+          {mapRoutes.length > 0 && (
+            <ul className="mt-1 max-h-32 space-y-1 overflow-y-auto border-t border-neutral-100 pt-1">
+              {mapRoutes.map((r) => (
+                <li key={r.id} className="flex items-center justify-between gap-2">
+                  <span className="truncate text-neutral-600">
+                    {r.label || ROUTE_MODE_LABEL[r.mode]}
+                    {r.distanceMeters != null && r.durationSeconds != null
+                      ? ` · ${formatRouteLabel({ coordinates: [], distanceMeters: r.distanceMeters, durationSeconds: r.durationSeconds })}`
+                      : ""}
+                  </span>
+                  <button type="button" onClick={() => onDeleteRoute?.(r.id)} className="shrink-0 text-red-600 hover:underline">
+                    Delete
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }

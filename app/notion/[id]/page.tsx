@@ -19,7 +19,7 @@ import { CheckInPanel } from "@/components/CheckInPanel";
 import { InvitePanel } from "@/components/InvitePanel";
 import { ConnectionsPanel } from "@/components/ConnectionsPanel";
 import { LeaveNotion } from "@/components/LeaveNotion";
-import type { NotionPin, StatusPin, WalkingRoute } from "@/components/RallyMap";
+import type { MapRoute, NotionPin, RouteDraft, StatusPin, WalkingRoute } from "@/components/RallyMap";
 
 const RallyMap = dynamic(() => import("@/components/RallyMap"), { ssr: false });
 
@@ -75,6 +75,55 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
   const close = useMutation(api.notions.close);
   // Member-only on the server, so it waits on the same gate the tools do.
   const geofence = useQuery(api.checkins.geofence, isMember ? { notionId } : "skip");
+
+  // Co-create map routes (CM2/CM3, DOCUMENTATION/collabmap.md).
+  const routes = useQuery(api.mapFeatures.listRoutes, isMember ? { notionId } : "skip");
+  const addRoute = useMutation(api.mapFeatures.addRoute);
+  const deleteRouteMutation = useMutation(api.mapFeatures.deleteRoute);
+  const snapRoute = useAction(api.mapFeatures.snapRoute);
+  const [snapping, setSnapping] = useState(false);
+
+  async function handleSaveRoute(draft: RouteDraft) {
+    if (draft.mode === "freedraw") {
+      await addRoute({ notionId, mode: "freedraw", coordinates: draft.coordinates });
+      return;
+    }
+    // Auto-route: turn the two raw clicks into a real walking path first.
+    try {
+      const result = await getWalkingRoute({ waypoints: draft.coordinates });
+      await addRoute({
+        notionId,
+        mode: "auto",
+        coordinates: result.coordinates.map(([lng, lat]) => ({ lat, lng })),
+        distanceMeters: result.distanceMeters,
+        durationSeconds: result.durationSeconds,
+      });
+    } catch (error) {
+      console.warn("Could not auto-route:", error);
+    }
+  }
+
+  async function handleRequestSnap(vertices: { lat: number; lng: number }[]) {
+    setSnapping(true);
+    try {
+      const snapped = await snapRoute({ notionId, waypoints: vertices });
+      await addRoute({
+        notionId,
+        mode: "drawn",
+        coordinates: snapped.coordinates,
+        distanceMeters: snapped.distanceMeters,
+        durationSeconds: snapped.durationSeconds,
+      });
+    } catch (error) {
+      console.warn("Could not snap route to roads:", error);
+    } finally {
+      setSnapping(false);
+    }
+  }
+
+  async function handleDeleteRoute(routeId: string) {
+    await deleteRouteMutation({ routeId: routeId as Id<"mapRoutes"> });
+  }
 
   useEffect(() => {
     if (!location || !data) {
@@ -198,6 +247,15 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
     title: entry.title,
     type: entry.type,
   }));
+  const mapRoutes: MapRoute[] = (routes ?? []).map((r) => ({
+    id: r._id,
+    mode: r.mode,
+    coordinates: r.coordinates,
+    distanceMeters: r.distanceMeters,
+    durationSeconds: r.durationSeconds,
+    label: r.label,
+    color: r.color,
+  }));
 
   async function handleSend() {
     const body = draft.trim();
@@ -223,6 +281,11 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
           }}
           walkingRoute={walkingRoute}
           checkInGeofence={notion.state !== "closed" ? geofence ?? null : null}
+          mapRoutes={mapRoutes}
+          onSaveRoute={handleSaveRoute}
+          onRequestSnap={handleRequestSnap}
+          snapping={snapping}
+          onDeleteRoute={handleDeleteRoute}
         />
         {!sidebarOpen && (
           <button

@@ -175,7 +175,7 @@ Reply with ONLY a JSON object, no other text, matching exactly this shape:
       throw new Error(`GMI Cloud didn't invite anyone valid: ${content}`);
     }
 
-    const walking = await getWalkingRoute({ lat: args.lat, lng: args.lng }, { lat: plan.lat, lng: plan.lng });
+    const walking = await getWalkingRoute([{ lat: args.lat, lng: args.lng }, { lat: plan.lat, lng: plan.lng }]);
     const notionId = await ctx.runMutation(internal.notions.createInternal, {
       title: plan.title,
       blurb: plan.blurb ?? "",
