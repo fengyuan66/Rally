@@ -359,9 +359,16 @@ function glowRingElement(isEnter: boolean, isExit: boolean, sizePx: number): HTM
 // glow around it. `dotPx` is the dot's diameter; the halo is sized ~10px wider.
 function pointMarkerElement(dot: HTMLElement, isEnter: boolean, isExit: boolean, dotPx: number): HTMLElement {
   const wrapper = document.createElement("div");
-  wrapper.style.position = "relative";
+  // Do NOT set position here: MapLibre's own `.maplibregl-marker` rule makes
+  // the marker element `position: absolute` and anchors it by a -50% translate
+  // of its box. Overriding that to `relative` let the wrapper stretch to the
+  // full map width, so the -50% anchor drifted (and shifted with zoom). An
+  // explicit dot-sized box keeps the anchor exact; MapLibre's absolute
+  // positioning still makes it the containing block for the absolute ring.
   wrapper.style.display = "grid";
   wrapper.style.placeItems = "center";
+  wrapper.style.width = `${dotPx}px`;
+  wrapper.style.height = `${dotPx}px`;
   const ring = glowRingElement(isEnter, isExit, dotPx + 10);
   if (ring) wrapper.append(ring);
   dot.style.position = "relative";
