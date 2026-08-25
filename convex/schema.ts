@@ -485,4 +485,19 @@ export default defineSchema({
     createdBy: v.id("users"),
     createdAt: v.number(),
   }).index("by_notion", ["notionId"]),
+
+  // Cache of openrouteservice pedestrian routes (convex/walking.ts), so the
+  // "you → here" line and every re-derived route stop re-billing the provider.
+  // A route is quasi-static — walking paths don't change with traffic — so a
+  // long TTL is safe. `key` quantizes the ordered waypoint list to a ~35m grid
+  // (the endpoints get snapped to the nearest path by the provider anyway), so
+  // near-identical requests from the same or different users share one row.
+  // This is the same cell-cache shape as `placeFetches` above.
+  walkingRoutes: defineTable({
+    key: v.string(),
+    coordinates: v.array(v.array(v.number())),
+    distanceMeters: v.number(),
+    durationSeconds: v.number(),
+    refreshedAt: v.number(),
+  }).index("by_key", ["key"]),
 });

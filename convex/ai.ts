@@ -5,7 +5,7 @@ import { Id } from "./_generated/dataModel";
 import { VENUES } from "./venues";
 import { MAX_OVERPASS_RADIUS_METERS } from "../lib/places";
 import { requireUserId } from "./identity";
-import { getWalkingRoute } from "./walking";
+import { getWalkingRouteCached } from "./walking";
 
 // deepseek-ai/DeepSeek-R1 (GMI's documented example id) 404s on this
 // account's serverless endpoint. gemini-3.5-flash-lite is fast, cheap, and
@@ -175,7 +175,7 @@ Reply with ONLY a JSON object, no other text, matching exactly this shape:
       throw new Error(`GMI Cloud didn't invite anyone valid: ${content}`);
     }
 
-    const walking = await getWalkingRoute([{ lat: args.lat, lng: args.lng }, { lat: plan.lat, lng: plan.lng }]);
+    const walking = await getWalkingRouteCached(ctx, [{ lat: args.lat, lng: args.lng }, { lat: plan.lat, lng: plan.lng }]);
     const notionId = await ctx.runMutation(internal.notions.createInternal, {
       title: plan.title,
       blurb: plan.blurb ?? "",

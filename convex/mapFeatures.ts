@@ -3,7 +3,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { publicProfile, requireMember, requireUserId } from "./identity";
 import { haversineMeters } from "./geo";
-import { getWalkingRoute } from "./walking";
+import { getWalkingRouteCached } from "./walking";
 import { Doc, Id } from "./_generated/dataModel";
 
 // Collaborative map pins and routes for a Notion's room map
@@ -281,7 +281,7 @@ export const snapRoute = action({
     if (args.waypoints.length < 2) {
       throw new Error("A route needs at least two points");
     }
-    const snapped = await getWalkingRoute(args.waypoints);
+    const snapped = await getWalkingRouteCached(ctx, args.waypoints);
     return {
       coordinates: snapped.coordinates.map(([lng, lat]) => ({ lat, lng })),
       distanceMeters: snapped.distanceMeters,

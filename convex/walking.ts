@@ -1,5 +1,6 @@
-import { action } from "./_generated/server";
+import { action, internalMutation, internalQuery, type ActionCtx } from "./_generated/server";
 import { v } from "convex/values";
+import { internal } from "./_generated/api";
 import { requireUserId } from "./identity";
 
 const point = v.object({ lat: v.number(), lng: v.number() });
@@ -14,6 +15,24 @@ export type WalkingRoute = {
   distanceMeters: number;
   durationSeconds: number;
 };
+
+// A pedestrian route doesn't change with traffic, so a cached one stays good
+// for a long time. See the `walkingRoutes` table in convex/schema.ts.
+const WALKING_ROUTE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+// ~35m grid: 1e-3° latitude ≈ 111m, so 3.15e-4° ≈ 35m. Longitude cells are the
+// same in degrees, i.e. a bit finer in metres away from the equator — fine, the
+// provider snaps each endpoint to the nearest path regardless.
+const WALKING_CACHE_GRID_DEG = 0.000315;
+
+/**
+ * Quantizes an ordered waypoint list to the cache grid. Two requests whose
+ * every waypoint lands in the same cell share a cache row, so a user re-tapping
+ * the same Notion — or several nearby users tapping it — reuse one provider call.
+ */
+function walkingCacheKey(waypoints: { lat: number; lng: number }[]): string {
+  const cell = (n: number) => Math.round(n / WALKING_CACHE_GRID_DEG);
+  return waypoints.map((p) => `${cell(p.lat)}_${cell(p.lng)}`).join(";");
+}
 
 /**
  * Fetch a pedestrian route from openrouteservice through an ordered list of
@@ -64,6 +83,74 @@ export async function getWalkingRoute(waypoints: { lat: number; lng: number }[])
   return { coordinates, distanceMeters: Math.round(distance), durationSeconds: Math.round(duration) };
 }
 
+// Actions can't touch ctx.db, so the cache is read/written through these two
+// internal functions.
+export const lookupCache = internalQuery({
+  args: { key: v.string() },
+  returns: v.union(walkingRoute, v.null()),
+  handler: async (ctx, { key }) => {
+    // `.first()` rather than `.unique()`: two concurrent misses can both insert
+    // the same key (inserts don't conflict under OCC), so tolerate a rare dup.
+    const row = await ctx.db
+      .query("walkingRoutes")
+      .withIndex("by_key", (q) => q.eq("key", key))
+      .first();
+    if (!row || Date.now() - row.refreshedAt > WALKING_ROUTE_TTL_MS) return null;
+    return {
+      coordinates: row.coordinates,
+      distanceMeters: row.distanceMeters,
+      durationSeconds: row.durationSeconds,
+    };
+  },
+});
+
+export const writeCache = internalMutation({
+  args: {
+    key: v.string(),
+    coordinates: v.array(v.array(v.number())),
+    distanceMeters: v.number(),
+    durationSeconds: v.number(),
+  },
+  handler: async (ctx, args) => {
+    const existing = await ctx.db
+      .query("walkingRoutes")
+      .withIndex("by_key", (q) => q.eq("key", args.key))
+      .first();
+    const fields = {
+      coordinates: args.coordinates,
+      distanceMeters: args.distanceMeters,
+      durationSeconds: args.durationSeconds,
+      refreshedAt: Date.now(),
+    };
+    if (existing) {
+      await ctx.db.patch(existing._id, fields);
+    } else {
+      await ctx.db.insert("walkingRoutes", { key: args.key, ...fields });
+    }
+  },
+});
+
+/**
+ * Cache-aware wrapper around `getWalkingRoute` for actions: returns a fresh
+ * cache hit when one exists, otherwise calls the provider once and writes the
+ * result through. Every action-side caller should use this instead of
+ * `getWalkingRoute` directly so no provider call is ever repeated needlessly.
+ */
+export async function getWalkingRouteCached(
+  ctx: ActionCtx,
+  waypoints: { lat: number; lng: number }[],
+): Promise<WalkingRoute> {
+  if (waypoints.length < 2) {
+    throw new Error("Walking directions need at least two points.");
+  }
+  const key = walkingCacheKey(waypoints);
+  const cached = await ctx.runQuery(internal.walking.lookupCache, { key });
+  if (cached) return cached;
+  const fresh = await getWalkingRoute(waypoints);
+  await ctx.runMutation(internal.walking.writeCache, { key, ...fresh });
+  return fresh;
+}
+
 /**
  * Returns an actual pedestrian path, distance, and ETA for a signed-in user.
  * Accepts either the original two-point `from`/`to` shape or a `waypoints`
@@ -77,6 +164,6 @@ export const route = action({
     await requireUserId(ctx);
     const waypoints = args.waypoints ?? (args.from && args.to ? [args.from, args.to] : null);
     if (!waypoints) throw new Error("Provide either from/to or waypoints.");
-    return await getWalkingRoute(waypoints);
+    return await getWalkingRouteCached(ctx, waypoints);
   },
 });
