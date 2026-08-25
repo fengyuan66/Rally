@@ -16,6 +16,11 @@ Read in this order:
    specifically (renderer, place data, realtime sync, geofencing). A
    sub-document of `plan.md`, split out because it's the one area with the
    most swappable-vendor decisions.
+4. **[collabmap.md](collabmap.md)** — the co-create map sub-feature: letting
+   Notion room members collaboratively draw pins/routes on the room map, and
+   optionally geotag Trip Planner items and Vote options to a location. A
+   sub-document of `plan.md`/`map.md`, split out because it's a distinct,
+   independently-phased feature on top of the base map stack.
 
 ## Where things live
 

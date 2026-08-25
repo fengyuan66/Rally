@@ -20,7 +20,7 @@ import { InvitePanel } from "@/components/InvitePanel";
 import { ConnectionsPanel } from "@/components/ConnectionsPanel";
 import { LeaveNotion } from "@/components/LeaveNotion";
 import { MapToolbar, type MapTool, type PinKind } from "@/components/MapToolbar";
-import type { MapPin, MapRoute, NotionPin, RouteDraft, StatusPin, WalkingRoute } from "@/components/RallyMap";
+import type { DrawTool, MapPin, MapRoute, NotionPin, RouteDraft, StatusPin, WalkingRoute } from "@/components/RallyMap";
 
 const RallyMap = dynamic(() => import("@/components/RallyMap"), { ssr: false });
 
@@ -81,12 +81,36 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
   const mapPins = useQuery(api.mapFeatures.listPins, isMember ? { notionId } : "skip");
   const addPin = useMutation(api.mapFeatures.addPin);
 
-  // Co-create map routes (CM2/CM3, DOCUMENTATION/collabmap.md).
+  // Co-create map routes (CM2/CM3, DOCUMENTATION/collabmap.md). Deleting a
+  // route lives on MapToolbar itself (it already queries the list to render
+  // it), so the page only needs the mutations that drive live drawing.
   const routes = useQuery(api.mapFeatures.listRoutes, isMember ? { notionId } : "skip");
   const addRoute = useMutation(api.mapFeatures.addRoute);
-  const deleteRouteMutation = useMutation(api.mapFeatures.deleteRoute);
   const snapRoute = useAction(api.mapFeatures.snapRoute);
   const [snapping, setSnapping] = useState(false);
+  // Surfaced in MapToolbar when the road-snapping/auto-route call to ORS
+  // fails (e.g. rate-limited) — the route is still saved as a straight line
+  // in that case (see handleSaveRoute/handleRequestSnap below), so this is
+  // purely informational, not a "your work was lost" error.
+  const [routeError, setRouteError] = useState<string | null>(null);
+  // The tool grid lives in one place (MapToolbar) but only "draw"/"freedraw"/
+  // "auto" mean anything to RallyMap's drawing logic — "select"/"addPin"
+  // both collapse to "none" there.
+  const drawTool: DrawTool =
+    mapTool === "draw" || mapTool === "freedraw" || mapTool === "auto" ? mapTool : "none";
+
+  // A rate limit or network blip on the routing provider must never mean the
+  // route someone just drew silently vanishes — that's strictly worse than a
+  // route that's a straight line instead of road-snapped. Every save path
+  // below falls back to the raw points on failure, and surfaces why via
+  // `routeError` instead of only logging it.
+  function explainRouteFailure(error: unknown): string {
+    const message = error instanceof Error ? error.message : String(error);
+    if (message.includes("429") || /rate limit/i.test(message)) {
+      return "Road-snapping hit a rate limit — saved as a straight line instead.";
+    }
+    return "Couldn't snap to roads — saved as a straight line instead.";
+  }
 
   async function handleSaveRoute(draft: RouteDraft) {
     if (draft.mode === "freedraw") {
@@ -104,7 +128,9 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
         durationSeconds: result.durationSeconds,
       });
     } catch (error) {
-      console.warn("Could not auto-route:", error);
+      console.warn("Could not auto-route, saving a straight line instead:", error);
+      setRouteError(explainRouteFailure(error));
+      await addRoute({ notionId, mode: "auto", coordinates: draft.coordinates });
     }
   }
 
@@ -120,15 +146,39 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
         durationSeconds: snapped.durationSeconds,
       });
     } catch (error) {
-      console.warn("Could not snap route to roads:", error);
+      console.warn("Could not snap route to roads, saving a straight line instead:", error);
+      setRouteError(explainRouteFailure(error));
+      await addRoute({ notionId, mode: "drawn", coordinates: vertices });
     } finally {
       setSnapping(false);
     }
   }
 
-  async function handleDeleteRoute(routeId: string) {
-    await deleteRouteMutation({ routeId: routeId as Id<"mapRoutes"> });
+  // Live road-snap for the "draw" tool (see RallyMap's onPreviewRoute doc
+  // comment): reuses the same walking-route action as auto-route and the
+  // venue walking line. RallyMap only calls this once per anchor dropped
+  // (a click), never on hover, so it can't hit a rate limit no matter how
+  // long or fast someone moves the mouse between clicks.
+  async function handlePreviewRoute(
+    waypoints: { lat: number; lng: number }[],
+  ): Promise<{ lat: number; lng: number }[] | null> {
+    if (waypoints.length < 2) return null;
+    try {
+      const result = await getWalkingRoute({ waypoints });
+      return result.coordinates.map(([lng, lat]) => ({ lat, lng }));
+    } catch (error) {
+      console.warn("Could not preview a snapped route:", error);
+      return null;
+    }
   }
+
+  // Self-dismisses so a rate-limit notice from five minutes ago doesn't
+  // linger in the toolbar forever if nobody clicks it away.
+  useEffect(() => {
+    if (!routeError) return;
+    const timer = setTimeout(() => setRouteError(null), 8000);
+    return () => clearTimeout(timer);
+  }, [routeError]);
 
   useEffect(() => {
     if (!location || !data) {
@@ -305,10 +355,10 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
           pickingPin={mapTool === "addPin"}
           onMapClick={handleMapClick}
           mapRoutes={mapRoutes}
+          activeTool={drawTool}
           onSaveRoute={handleSaveRoute}
           onRequestSnap={handleRequestSnap}
-          snapping={snapping}
-          onDeleteRoute={handleDeleteRoute}
+          onPreviewRoute={handlePreviewRoute}
         />
         <MapToolbar
           notionId={notionId}
@@ -316,6 +366,9 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
           onToolChange={setMapTool}
           pinKind={pinKind}
           onPinKindChange={setPinKind}
+          snapping={snapping}
+          routeError={routeError}
+          onDismissRouteError={() => setRouteError(null)}
         />
         {!sidebarOpen && (
           <button
