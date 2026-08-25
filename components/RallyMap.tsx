@@ -467,8 +467,14 @@ export default function RallyMap({
   const renderRadiusCircle = (map: maplibregl.Map, center: { lat: number; lng: number } | null, meters: number | undefined) => {
     // A ResizeObserver and geolocation can both fire before MapLibre has
     // installed the style sources. In that interval getSource throws instead
-    // of returning undefined, so wait for the style-load handler below.
-    if (!map.isStyleLoaded()) return;
+    // of returning undefined. isStyleLoaded() also dips back to false whenever
+    // the map is fetching tiles (after a pan/zoom), so don't just bail and
+    // forget — re-run once the map next goes idle, reading the latest refs so
+    // a newer value wins.
+    if (!map.isStyleLoaded()) {
+      map.once("idle", () => renderRadiusCircle(map, youLocationRef.current, radiusMetersRef.current));
+      return;
+    }
     const source = map.getSource(RADIUS_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
     if (!source) return;
 
@@ -519,7 +525,10 @@ export default function RallyMap({
     map: maplibregl.Map,
     fence: { lat: number; lng: number; radiusMeters: number } | null | undefined,
   ) => {
-    if (!map.isStyleLoaded()) return;
+    if (!map.isStyleLoaded()) {
+      map.once("idle", () => renderGeofence(map, checkInGeofenceRef.current));
+      return;
+    }
     const source = map.getSource(GEOFENCE_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
     if (!source) return;
 
@@ -536,7 +545,10 @@ export default function RallyMap({
   // Renders the provider's pedestrian path and ETA. No straight-line fallback:
   // a missing route is more honest than a guessed walk through buildings.
   const renderRoute = (map: maplibregl.Map, route: WalkingRoute | null | undefined) => {
-    if (!map.isStyleLoaded()) return;
+    if (!map.isStyleLoaded()) {
+      map.once("idle", () => renderRoute(map, walkingRouteRef.current));
+      return;
+    }
     const source = map.getSource(ROUTE_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
     if (!source) return;
 
@@ -580,7 +592,10 @@ export default function RallyMap({
   // Renders every saved co-create route plus a distance/ETA label on each
   // drawn/auto one (freedraw never gets a label — it was never measured).
   const renderMapRoutes = (map: maplibregl.Map, routes: MapRoute[]) => {
-    if (!map.isStyleLoaded()) return;
+    if (!map.isStyleLoaded()) {
+      map.once("idle", () => renderMapRoutes(map, mapRoutesRef.current ?? []));
+      return;
+    }
     const source = map.getSource(MAP_ROUTES_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
     source?.setData(mapRoutesGeoJson(routes));
 
