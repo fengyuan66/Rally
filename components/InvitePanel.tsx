@@ -5,6 +5,7 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { InviteShare } from "@/components/InviteShare";
+import { PickedPlace, PlacePicker } from "@/components/PlacePicker";
 import {
   HOUSE_RULES_MAX_LENGTH,
   MEMBER_CAP_MAX,
@@ -38,9 +39,11 @@ export function InvitePanel({ notionId, isOwner }: InvitePanelProps) {
   const lobby = useQuery(api.notions.lobby, { notionId });
   const requests = useQuery(api.notions.listJoinRequests, isOwner ? { notionId } : "skip");
   const updateLobby = useMutation(api.notions.updateLobby);
+  const updateLocation = useMutation(api.notions.updateLocation);
   const approveRequest = useMutation(api.notions.approveJoinRequest);
   const denyRequest = useMutation(api.notions.denyJoinRequest);
   const [password, setPassword] = useState("");
+  const [placeDraft, setPlaceDraft] = useState<PickedPlace | null>(null);
   const [capDraft, setCapDraft] = useState<number | null>(null);
   const [rulesDraft, setRulesDraft] = useState<string | null>(null);
   const [endsDraft, setEndsDraft] = useState<string | null>(null);
@@ -118,6 +121,46 @@ export function InvitePanel({ notionId, isOwner }: InvitePanelProps) {
           </p>
 
           <div className="mt-2">
+            <p className="text-sm font-medium">Meeting place</p>
+            <p className="mt-0.5 text-xs text-neutral-500">
+              {lobby.placeName}
+              {lobby.placeAddress ? ` · ${lobby.placeAddress}` : ""}
+            </p>
+            <p className="mt-1 text-xs text-neutral-500">
+              Search for a new place, or drag the meeting-point dot on the map.
+            </p>
+            <div className="mt-1.5">
+              <PlacePicker
+                location={{ lat: lobby.lat, lng: lobby.lng }}
+                value={placeDraft}
+                onChange={setPlaceDraft}
+              />
+            </div>
+            {placeDraft && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  run(async () => {
+                    await updateLocation({
+                      notionId,
+                      lat: placeDraft.lat,
+                      lng: placeDraft.lng,
+                      placeName: placeDraft.name,
+                      placeId: placeDraft.placeId ?? undefined,
+                      placeAddress: placeDraft.address,
+                    });
+                    setPlaceDraft(null);
+                  }, "Meeting place updated.")
+                }
+                className="mt-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+              >
+                Move meeting place here
+              </button>
+            )}
+          </div>
+
+          <div className="mt-3 border-t border-neutral-200 pt-3">
             <p className="text-sm font-medium">Member cap</p>
             <div className="mt-1 flex items-center gap-2">
               <input

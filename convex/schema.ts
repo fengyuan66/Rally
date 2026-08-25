@@ -115,6 +115,17 @@ export default defineSchema({
     placeId: v.optional(v.id("places")),
     placeAddress: v.optional(v.string()),
 
+    // ENTER / EXIT points (collabmap.md CM5). The ENTER point is where the
+    // group plans to gather when the activity starts; the EXIT point is where
+    // people expect to be left afterward. Each names a `mapPins` row, or is
+    // absent — and ABSENT MEANS "the Notion's own base point" (lat/lng above),
+    // which is the default for both. A pin referenced here is cleared back to
+    // that default if it is ever deleted (see convex/mapFeatures.deletePin).
+    // An enter point may never be a `kind:"end"` pin, nor an exit point a
+    // `kind:"start"` pin — enforced in convex/notions.ts.
+    enterPinId: v.optional(v.id("mapPins")),
+    exitPinId: v.optional(v.id("mapPins")),
+
     // The shareable invite link's secret. Never returned to a non-member.
     inviteCode: v.optional(v.string()),
     // `normalizeJoinName(title)` — the lookup key for the name-and-password

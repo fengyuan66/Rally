@@ -661,6 +661,12 @@ export const lobby = query({
       sponsorName: notion.sponsor?.businessName ?? null,
       type: notion.type,
       state: notion.state,
+      // The meeting place, so the owner's lobby settings can show and change it
+      // (CM5, collabmap.md) — the same fields the create flow's PlacePicker set.
+      placeName: notion.placeName,
+      placeAddress: notion.placeAddress ?? null,
+      lat: notion.lat,
+      lng: notion.lng,
     };
   },
 });
@@ -733,6 +739,85 @@ export const updateLobby = mutation({
     if (args.rotateInvite) patch.inviteCode = newInviteCode();
 
     if (Object.keys(patch).length > 0) await ctx.db.patch(args.notionId, patch);
+  },
+});
+
+/**
+ * Move the Notion's meeting place (collabmap.md, plan.md map architecture).
+ * Owner-only, like every other Notion-level setting. Passing a `placeId`/
+ * `placeAddress` records a real OSM place; omitting them (a dropped pin) clears
+ * both so a stale place link never lingers. ENTER/EXIT points that default to
+ * the base (unset `enterPinId`/`exitPinId`) follow the new location for free,
+ * because "base" is always read from `lat`/`lng` below.
+ */
+export const updateLocation = mutation({
+  args: {
+    notionId: v.id("notions"),
+    lat: v.number(),
+    lng: v.number(),
+    placeName: v.string(),
+    placeId: v.optional(v.id("places")),
+    placeAddress: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    await requireOwner(ctx, args.notionId);
+    const placeName = args.placeName.trim();
+    if (!placeName) throw new Error("A meeting place needs a name");
+    await ctx.db.patch(args.notionId, {
+      lat: args.lat,
+      lng: args.lng,
+      placeName,
+      // A dropped pin (no placeId) must clear any previous real-place link.
+      placeId: args.placeId,
+      placeAddress: args.placeId ? args.placeAddress : undefined,
+    });
+  },
+});
+
+// Shared guard for the two mutations below: the pin must exist and belong to
+// this Notion. Returns the pin so the caller can check its kind.
+async function requirePinInNotion(
+  ctx: MutationCtx,
+  notionId: Id<"notions">,
+  pinId: Id<"mapPins">,
+): Promise<Doc<"mapPins">> {
+  const pin = await ctx.db.get(pinId);
+  if (!pin || pin.notionId !== notionId) throw new Error("Pin not found in this Notion");
+  return pin;
+}
+
+/**
+ * Set the ENTER point — where the group gathers when the activity starts
+ * (collabmap.md CM5). `pinId: null` resets it to the Notion's base point (the
+ * default). A `kind:"end"` pin is refused: a dedicated drop-off marker is not a
+ * gathering point. Owner-only, like the location itself.
+ */
+export const setEnterPoint = mutation({
+  args: { notionId: v.id("notions"), pinId: v.union(v.id("mapPins"), v.null()) },
+  handler: async (ctx, { notionId, pinId }) => {
+    await requireOwner(ctx, notionId);
+    if (pinId !== null) {
+      const pin = await requirePinInNotion(ctx, notionId, pinId);
+      if (pin.kind === "end") throw new Error("An END pin can't be the enter point");
+    }
+    await ctx.db.patch(notionId, { enterPinId: pinId ?? undefined });
+  },
+});
+
+/**
+ * Set the EXIT point — where people expect to be left after the activity ends
+ * (collabmap.md CM5). `pinId: null` resets it to the base point. A `kind:"start"`
+ * pin is refused, mirroring `setEnterPoint`. Owner-only.
+ */
+export const setExitPoint = mutation({
+  args: { notionId: v.id("notions"), pinId: v.union(v.id("mapPins"), v.null()) },
+  handler: async (ctx, { notionId, pinId }) => {
+    await requireOwner(ctx, notionId);
+    if (pinId !== null) {
+      const pin = await requirePinInNotion(ctx, notionId, pinId);
+      if (pin.kind === "start") throw new Error("A START pin can't be the exit point");
+    }
+    await ctx.db.patch(notionId, { exitPinId: pinId ?? undefined });
   },
 });
 

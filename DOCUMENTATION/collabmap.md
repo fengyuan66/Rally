@@ -94,6 +94,17 @@ optionGeotags: v.optional(v.array(v.optional(v.object({
 }))))
 ```
 
+The ENTER/EXIT points (CM6) are two more optional fields on `notions`, not a
+new table — they name at most one `mapPins` row each, and absence means "the
+Notion's own base point":
+
+```ts
+// notions: add two optional pin references
+enterPinId: v.optional(v.id("mapPins")), // where the group gathers to start
+exitPinId: v.optional(v.id("mapPins")),  // where people expect to be left after
+// unset ⇒ the Notion's base point (lat/lng) is that role — the default for both
+```
+
 **Permissions.** Every mutation is gated with `requireMember(ctx, notionId)`
 from `convex/identity.ts` — no owner/creator check. Any member can add, edit,
 or delete any pin or route, matching the existing trust model of `votes`,
@@ -223,3 +234,28 @@ data justifies, per `plan.md` §6's "add it when it's needed" stance.
 
 *Done when:* the feature has shipped to real rooms and this phase's scope is
 re-evaluated against actual usage rather than speculation.
+
+### CM6 — Movable location & ENTER/EXIT points ✅
+Owner-only control over *where* the Notion is and *where the group starts and
+ends*, distinct from the sandbox START/END pins.
+
+- **Movable meeting place.** `notions.updateLocation` (owner-gated, mirrors
+  `updateLobby`). The Notion's base point renders as a distinct larger marker
+  on the room map, draggable by the owner (drag ⇒ becomes a "Dropped pin"), and
+  a "Meeting place" editor in the owner's lobby settings (`InvitePanel`) reuses
+  `PlacePicker` to set it by name — the same two routes the create flow offers.
+- **ENTER / EXIT points.** `enterPinId` / `exitPinId` on `notions` (unset ⇒ the
+  base point). `notions.setEnterPoint` / `setExitPoint` (owner-gated) take a
+  pin id or `null` (= base). An ENTER point may not be a `kind:"end"` pin, nor
+  an EXIT a `kind:"start"` pin. `mapFeatures.deletePin` clears any dangling
+  reference back to base. The map draws a **green** halo on the ENTER point and
+  a **red** halo on the EXIT point; a point that is both gets a split halo
+  (green half / red half). Clicking any point opens a small menu — START pins
+  offer *Set Enter Point*, END pins *Set Exit Point*, and the base plus
+  waypoint/custom pins offer both; every real pin also offers *Delete Point*
+  (the base can't be deleted).
+- **Trail color.** The saved co-create routes darkened from sky-blue
+  (`#38bdf8`) to `#1d4ed8` so a solid path no longer reads as a river.
+
+*Done when:* the owner can move the meeting point by drag or by search, and set
+ENTER/EXIT points whose green/red halos update live for everyone. ✅

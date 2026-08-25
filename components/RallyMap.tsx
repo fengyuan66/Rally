@@ -134,7 +134,7 @@ const ROUTE_SOURCE_ID = "route-line";
 const ROUTE_LAYER_ID = "route-line-layer";
 
 // Saved co-create routes (CM2/CM3) — one white "casing" layer underneath for
-// contrast against any basemap, plus two sky-blue line layers on top of it,
+// contrast against any basemap, plus two blue line layers on top of it,
 // split by mode only so freedraw keeps reading as a loose dashed sketch while
 // drawn/auto read as a real solid path. All three share the MAP_ROUTES_COLOR
 // below; a route's optional per-row `color` can still override it.
@@ -142,7 +142,10 @@ const MAP_ROUTES_SOURCE_ID = "map-routes";
 const MAP_ROUTES_OUTLINE_LAYER_ID = "map-routes-outline";
 const MAP_ROUTES_DASHED_LAYER_ID = "map-routes-freedraw";
 const MAP_ROUTES_SOLID_LAYER_ID = "map-routes-solid";
-const MAP_ROUTES_COLOR = "#38bdf8";
+// A deeper blue than the old sky-blue (#38bdf8): the light solid line read as
+// a river against the streets basemap's water. This darker tone still says
+// "walking trail" without being mistaken for water.
+const MAP_ROUTES_COLOR = "#1d4ed8";
 const MAP_ROUTES_OUTLINE_COLOR = "#ffffff";
 // The in-progress stroke/vertex list while a tool is active, cleared on
 // finalize or cancel.
@@ -316,6 +319,95 @@ function placePopupElement(props: Record<string, unknown>): HTMLElement {
   return wrapper;
 }
 
+// ENTER/EXIT point halos (collabmap.md CM5). Green marks where the group
+// gathers to start; red marks where people expect to be left at the end.
+const ENTER_GLOW_COLOR = "#22c55e";
+const EXIT_GLOW_COLOR = "#ef4444";
+
+// The kind of point an ENTER/EXIT menu attaches to. "base" is the Notion's own
+// meeting point; the rest mirror mapPins.kind.
+type PointKind = "base" | "start" | "end" | "waypoint" | "custom";
+
+// A soft halo painted behind a point marker to show its ENTER (green) / EXIT
+// (red) role. A point that is BOTH gets a split halo — green on one side, red
+// on the other. `sizePx` is the halo diameter, sized larger than the dot it
+// sits behind so it reads as a ring around it. Returns null for a point with
+// neither role, so no ring is drawn.
+function glowRingElement(isEnter: boolean, isExit: boolean, sizePx: number): HTMLElement | null {
+  if (!isEnter && !isExit) return null;
+  const ring = document.createElement("div");
+  ring.style.position = "absolute";
+  ring.style.left = "50%";
+  ring.style.top = "50%";
+  ring.style.width = `${sizePx}px`;
+  ring.style.height = `${sizePx}px`;
+  ring.style.transform = "translate(-50%, -50%)";
+  ring.style.borderRadius = "9999px";
+  ring.style.filter = "blur(2px)";
+  ring.style.pointerEvents = "none";
+  ring.style.background =
+    isEnter && isExit
+      ? `linear-gradient(90deg, ${ENTER_GLOW_COLOR} 0 50%, ${EXIT_GLOW_COLOR} 50% 100%)`
+      : isEnter
+        ? ENTER_GLOW_COLOR
+        : EXIT_GLOW_COLOR;
+  return ring;
+}
+
+// Wraps a bare dot element in a marker container carrying its ENTER/EXIT halo.
+// The dot paints on top of the (larger, blurred) ring so the halo reads as a
+// glow around it. `dotPx` is the dot's diameter; the halo is sized ~10px wider.
+function pointMarkerElement(dot: HTMLElement, isEnter: boolean, isExit: boolean, dotPx: number): HTMLElement {
+  const wrapper = document.createElement("div");
+  wrapper.style.position = "relative";
+  wrapper.style.display = "grid";
+  wrapper.style.placeItems = "center";
+  const ring = glowRingElement(isEnter, isExit, dotPx + 10);
+  if (ring) wrapper.append(ring);
+  dot.style.position = "relative";
+  dot.style.zIndex = "1";
+  wrapper.append(dot);
+  return wrapper;
+}
+
+// Builds the click-menu shown over a point (collabmap.md CM5). Which buttons
+// appear depends on the point's kind and whether the viewer owns the Notion: a
+// START pin can only become the ENTER point, an END pin only the EXIT point,
+// and everything else (the base and plain waypoint/custom pins) can be either.
+// "Delete Point" is offered for real pins — never the base — to any member.
+function pointMenuElement(opts: {
+  kind: PointKind;
+  isOwner: boolean;
+  onSetEnter: () => void;
+  onSetExit: () => void;
+  onDelete: () => void;
+}): HTMLElement {
+  const wrapper = document.createElement("div");
+  wrapper.className = "flex min-w-36 flex-col gap-1 text-neutral-800";
+
+  const button = (label: string, tone: "enter" | "exit" | "delete", onClick: () => void) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    const toneClass =
+      tone === "enter"
+        ? "text-green-700 hover:bg-green-50"
+        : tone === "exit"
+          ? "text-red-700 hover:bg-red-50"
+          : "text-neutral-600 hover:bg-neutral-100";
+    b.className = `rounded-md px-2 py-1 text-left text-xs font-semibold ${toneClass}`;
+    b.textContent = label;
+    b.addEventListener("click", onClick);
+    wrapper.append(b);
+  };
+
+  const canEnter = opts.kind !== "end";
+  const canExit = opts.kind !== "start";
+  if (opts.isOwner && canEnter) button("Set Enter Point", "enter", opts.onSetEnter);
+  if (opts.isOwner && canExit) button("Set Exit Point", "exit", opts.onSetExit);
+  if (opts.kind !== "base") button("Delete Point", "delete", opts.onDelete);
+  return wrapper;
+}
+
 interface RallyMapProps {
   statuses: StatusPin[];
   notions: NotionPin[];
@@ -373,6 +465,25 @@ interface RallyMapProps {
    * their own points.
    */
   onPreviewRoute?: (waypoints: { lat: number; lng: number }[]) => Promise<{ lat: number; lng: number }[] | null>;
+
+  /**
+   * The Notion's own meeting point, drawn as a distinct larger marker with the
+   * ENTER/EXIT halos (collabmap.md CM5). Omit on the home map, which has no
+   * single Notion. `color` typically follows the Notion's mood/type.
+   */
+  notionBase?: { lat: number; lng: number; color: string; label?: string };
+  /** True when the viewer owns this Notion — gates dragging the base marker and the Set Enter/Exit menu items. */
+  isOwner?: boolean;
+  /** Which point is the ENTER / EXIT point: a `mapPins` id, or the literal "base". Defaults to "base". */
+  enterRef?: string;
+  exitRef?: string;
+  /** Owner dragged the base marker to a new spot. */
+  onMoveBase?: (pick: { lat: number; lng: number }) => void;
+  /** Menu action: make this point (a pin id, or "base") the ENTER / EXIT point. */
+  onSetEnterPoint?: (ref: string) => void;
+  onSetExitPoint?: (ref: string) => void;
+  /** Menu action: delete this pin (never fired for the base). */
+  onDeletePin?: (pinId: string) => void;
 }
 
 export default function RallyMap({
@@ -395,6 +506,14 @@ export default function RallyMap({
   onSaveRoute,
   onRequestSnap,
   onPreviewRoute,
+  notionBase,
+  isOwner,
+  enterRef,
+  exitRef,
+  onMoveBase,
+  onSetEnterPoint,
+  onSetExitPoint,
+  onDeletePin,
 }: RallyMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -438,6 +557,24 @@ export default function RallyMap({
   const onRequestSnapRef = useRef(onRequestSnap);
   onRequestSnapRef.current = onRequestSnap;
   const routeLabelMarkersRef = useRef<Map<string, maplibregl.Marker>>(new Map());
+
+  // ENTER/EXIT points + base marker (collabmap.md CM5). The base marker is a
+  // distinct, draggable (owner-only) marker for the Notion's own location;
+  // `pointMenuPopupRef` is the click-menu shared by it and the pins.
+  const baseMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const pointMenuPopupRef = useRef<maplibregl.Popup | null>(null);
+  const notionBaseRef = useRef(notionBase);
+  notionBaseRef.current = notionBase;
+  const isOwnerRef = useRef(isOwner);
+  isOwnerRef.current = isOwner;
+  const onMoveBaseRef = useRef(onMoveBase);
+  onMoveBaseRef.current = onMoveBase;
+  const onSetEnterPointRef = useRef(onSetEnterPoint);
+  onSetEnterPointRef.current = onSetEnterPoint;
+  const onSetExitPointRef = useRef(onSetExitPoint);
+  onSetExitPointRef.current = onSetExitPoint;
+  const onDeletePinRef = useRef(onDeletePin);
+  onDeletePinRef.current = onDeletePin;
 
   // Co-create route drawing (CM2/CM3). `activeTool` (a prop, lifted to the
   // room page's MapToolbar) is mirrored into a ref so the map's event
@@ -627,6 +764,48 @@ export default function RallyMap({
         markers.delete(id);
       }
     }
+  };
+
+  // Opens the ENTER/EXIT point menu over a clicked point (collabmap.md CM5).
+  // `ref` is a mapPins id or the literal "base"; the menu's buttons and its
+  // permissions are decided by `pointMenuElement` from the point's kind and
+  // whether the viewer owns the Notion. Reads the callback/owner refs live so
+  // the once-registered marker click handlers always see current values.
+  const openPointMenu = (map: maplibregl.Map, lngLat: [number, number], ref: string, kind: PointKind) => {
+    const owner = isOwnerRef.current === true;
+    const canEnter = kind !== "end";
+    const canExit = kind !== "start";
+    const hasActions = (owner && (canEnter || canExit)) || kind !== "base";
+    if (!hasActions) return;
+
+    placePopupRef.current?.remove();
+    placePopupRef.current = null;
+    pointMenuPopupRef.current?.remove();
+
+    const close = () => {
+      pointMenuPopupRef.current?.remove();
+      pointMenuPopupRef.current = null;
+    };
+    const content = pointMenuElement({
+      kind,
+      isOwner: owner,
+      onSetEnter: () => {
+        onSetEnterPointRef.current?.(ref);
+        close();
+      },
+      onSetExit: () => {
+        onSetExitPointRef.current?.(ref);
+        close();
+      },
+      onDelete: () => {
+        if (ref !== "base") onDeletePinRef.current?.(ref);
+        close();
+      },
+    });
+    pointMenuPopupRef.current = new maplibregl.Popup({ offset: 16, closeButton: false })
+      .setLngLat(lngLat)
+      .setDOMContent(content)
+      .addTo(map);
   };
 
   // Clears the in-progress stroke/vertex preview (not the saved routes layer).
@@ -1279,20 +1458,70 @@ export default function RallyMap({
     });
   }, [notions, onNotionClick]);
 
-  // Collaborative map pins (collabmap.md CM1), colored by kind.
+  // Collaborative map pins (collabmap.md CM1), colored by kind, each carrying
+  // its ENTER/EXIT halo (CM5) and opening the point menu when clicked.
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
     mapPinMarkersRef.current.forEach((m) => m.remove());
     mapPinMarkersRef.current = (mapPins ?? []).map((pin) => {
-      const el = document.createElement("div");
-      el.className = "h-5 w-5 rounded-full border-2 border-white shadow";
-      el.style.backgroundColor = MAP_PIN_COLOR[pin.kind];
-      el.title = pin.label ? `${pin.label} (${pin.kind})` : pin.kind;
+      const dot = document.createElement("div");
+      dot.className = "h-5 w-5 rounded-full border-2 border-white shadow cursor-pointer";
+      dot.style.backgroundColor = MAP_PIN_COLOR[pin.kind];
+      dot.title = pin.label ? `${pin.label} (${pin.kind})` : pin.kind;
+      const el = pointMarkerElement(dot, enterRef === pin.id, exitRef === pin.id, 20);
+      el.addEventListener("click", (event) => {
+        event.stopPropagation();
+        openPointMenu(map, [pin.lng, pin.lat], pin.id, pin.kind);
+      });
       return new maplibregl.Marker({ element: el }).setLngLat([pin.lng, pin.lat]).addTo(map);
     });
-  }, [mapPins]);
+  }, [mapPins, enterRef, exitRef]);
+
+  // The Notion's base marker (CM5): a distinct larger dot at the meeting point,
+  // draggable for the owner (moves the Notion) and clickable for the ENTER/EXIT
+  // menu. Its halo shows when the base itself is the ENTER and/or EXIT point.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    baseMarkerRef.current?.remove();
+    baseMarkerRef.current = null;
+    if (!notionBase) return;
+
+    const dot = document.createElement("div");
+    dot.className = "h-7 w-7 rounded-full border-[3px] border-white shadow-lg cursor-pointer";
+    dot.style.backgroundColor = notionBase.color;
+    dot.title = notionBase.label ?? "Meeting point";
+    const el = pointMarkerElement(
+      dot,
+      enterRef === undefined || enterRef === "base",
+      exitRef === undefined || exitRef === "base",
+      28,
+    );
+
+    // A drag (owner only) ends by handing the new spot to the caller; a plain
+    // click opens the menu. A click always trails the mouseup that ends a drag,
+    // so the menu is suppressed for a moment after any dragend rather than
+    // relying on a flag that could stick if that click never arrives.
+    let lastDragEnd = 0;
+    const marker = new maplibregl.Marker({ element: el, draggable: isOwner === true })
+      .setLngLat([notionBase.lng, notionBase.lat])
+      .addTo(map);
+    marker.on("dragend", () => {
+      lastDragEnd = Date.now();
+      const pos = marker.getLngLat();
+      onMoveBaseRef.current?.({ lat: pos.lat, lng: pos.lng });
+    });
+    el.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (Date.now() - lastDragEnd < 250) return;
+      openPointMenu(map, [marker.getLngLat().lng, marker.getLngLat().lat], "base", "base");
+    });
+    baseMarkerRef.current = marker;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notionBase?.lat, notionBase?.lng, notionBase?.color, notionBase?.label, enterRef, exitRef, isOwner]);
 
   // Radius-selector circle — redraw whenever the caller changes `radiusMeters`.
   useEffect(() => {

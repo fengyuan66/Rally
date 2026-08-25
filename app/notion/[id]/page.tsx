@@ -87,6 +87,13 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
   const routes = useQuery(api.mapFeatures.listRoutes, isMember ? { notionId } : "skip");
   const addRoute = useMutation(api.mapFeatures.addRoute);
   const snapRoute = useAction(api.mapFeatures.snapRoute);
+  // Moving the meeting point and the ENTER/EXIT points (CM5, collabmap.md).
+  // All three are owner-only on the server; the map only surfaces the controls
+  // to the owner, but the server is the real gate.
+  const deletePin = useMutation(api.mapFeatures.deletePin);
+  const updateLocation = useMutation(api.notions.updateLocation);
+  const setEnterPoint = useMutation(api.notions.setEnterPoint);
+  const setExitPoint = useMutation(api.notions.setExitPoint);
   const [snapping, setSnapping] = useState(false);
   // Surfaced in MapToolbar when the road-snapping/auto-route call to ORS
   // fails (e.g. rate-limited) — the route is still saved as a straight line
@@ -317,6 +324,42 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
     await addPin({ notionId, kind: pinKind, lat: pick.lat, lng: pick.lng });
   }
 
+  // The Notion's own meeting point, drawn as the base marker with ENTER/EXIT
+  // halos (CM5). Its color follows the visibility, matching the home-map dots.
+  const NOTION_BASE_COLOR: Record<typeof notion.type, string> = {
+    public: "#16a34a",
+    private: "#7c3aed",
+    business: "#ea580c",
+  };
+  const notionBase = {
+    lat: notion.lat,
+    lng: notion.lng,
+    color: NOTION_BASE_COLOR[notion.type],
+    label: notion.placeName,
+  };
+  // Which point is ENTER / EXIT. An unset id means the base point is the role,
+  // which the map renders as "base".
+  const enterRef: string = notion.enterPinId ?? "base";
+  const exitRef: string = notion.exitPinId ?? "base";
+
+  async function handleMoveBase(pick: { lat: number; lng: number }) {
+    await updateLocation({
+      notionId,
+      lat: pick.lat,
+      lng: pick.lng,
+      placeName: `Dropped pin · ${pick.lat.toFixed(4)}, ${pick.lng.toFixed(4)}`,
+    });
+  }
+  async function handleSetEnterPoint(ref: string) {
+    await setEnterPoint({ notionId, pinId: ref === "base" ? null : (ref as Id<"mapPins">) });
+  }
+  async function handleSetExitPoint(ref: string) {
+    await setExitPoint({ notionId, pinId: ref === "base" ? null : (ref as Id<"mapPins">) });
+  }
+  async function handleDeletePin(pinId: string) {
+    await deletePin({ pinId: pinId as Id<"mapPins"> });
+  }
+
   const mapRoutes: MapRoute[] = (routes ?? []).map((r) => ({
     id: r._id,
     mode: r.mode,
@@ -359,6 +402,14 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
           onSaveRoute={handleSaveRoute}
           onRequestSnap={handleRequestSnap}
           onPreviewRoute={handlePreviewRoute}
+          notionBase={notionBase}
+          isOwner={isOwner}
+          enterRef={enterRef}
+          exitRef={exitRef}
+          onMoveBase={handleMoveBase}
+          onSetEnterPoint={handleSetEnterPoint}
+          onSetExitPoint={handleSetExitPoint}
+          onDeletePin={handleDeletePin}
         />
         <MapToolbar
           notionId={notionId}

@@ -98,6 +98,18 @@ export const deletePin = mutation({
     const pin = await ctx.db.get(pinId);
     if (!pin) return;
     await requireMember(ctx, pin.notionId);
+
+    // A pin serving as the Notion's ENTER/EXIT point (collabmap.md CM5) must
+    // not leave a dangling reference behind — clearing it falls the role back
+    // to the Notion's base point, which is the unset default.
+    const notion = await ctx.db.get(pin.notionId);
+    if (notion) {
+      const patch: Partial<Doc<"notions">> = {};
+      if (notion.enterPinId === pinId) patch.enterPinId = undefined;
+      if (notion.exitPinId === pinId) patch.exitPinId = undefined;
+      if (Object.keys(patch).length > 0) await ctx.db.patch(pin.notionId, patch);
+    }
+
     await ctx.db.delete(pinId);
   },
 });

@@ -30,7 +30,7 @@ Read in this order:
 | Root agent instructions | [`CLAUDE.md`](../CLAUDE.md), [`AGENTS.md`](../AGENTS.md) | Read automatically from the repo root by Claude Code and other coding agents; both just point back into this folder for full project context. Their top section is Convex-managed — edit only below the `<!-- convex-ai-end -->` marker, or a re-run of `npx convex ai-files install` won't touch your addition but a manual re-copy might clobber it. |
 | Brainstorm board source | [`ExcalidrawPlan.svg`](../ExcalidrawPlan.svg), [`Daydream.excalidraw`](../Daydream.excalidraw) | Binary/vector source assets rather than prose docs; `plan.md` §1 links to the SVG as its source. Left at repo root next to the other project-level files. |
 
-## Current status (as of 2026-08-24)
+## Current status (as of 2026-08-25)
 
 See `plan.md` §6 for the authoritative, per-milestone detail — this is just
 the summary:
@@ -40,6 +40,9 @@ the summary:
   the expanded lobby, Discord outside connections, opt-in contact sharing).
   What's left is not code: real-user validation of the core loop, and a
   mobile (React Native) go/no-go decision backed by that evidence.
+- **Co-create map (`collabmap.md`):** CM1–CM4 built; **CM6** (owner-movable
+  meeting place + ENTER/EXIT points with green/red halos) ✅. CM5 polish is the
+  remaining open phase.
 
 ## Keeping these docs current
 
