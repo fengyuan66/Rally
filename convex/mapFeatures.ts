@@ -149,6 +149,55 @@ export const listRoutes = query({
 });
 
 /**
+ * Read-only preview of a Notion's map plan for the DISCOVERY map (collabmap.md
+ * CM6): the pins and routes someone sees when they tap a Notion pin before
+ * joining. Unlike listPins/listRoutes this does NOT require membership — but it
+ * only reveals the plan for a Notion the caller could already discover (any
+ * non-private one) or is a member of. A private Notion returns nothing to a
+ * non-member. `enterPinId`/`exitPinId` ride along so the map can glow the
+ * ENTER/EXIT points the same way the room does.
+ */
+export const previewFeatures = query({
+  args: { notionId: v.id("notions") },
+  handler: async (ctx, { notionId }) => {
+    const userId = await requireUserId(ctx);
+    const notion = await ctx.db.get(notionId);
+    if (!notion) return { pins: [], routes: [], enterPinId: null, exitPinId: null };
+
+    const membership = await ctx.db
+      .query("members")
+      .withIndex("by_notion_and_user", (q) => q.eq("notionId", notionId).eq("userId", userId))
+      .unique();
+    const canSeePlan = membership !== null || notion.type !== "private";
+    if (!canSeePlan) return { pins: [], routes: [], enterPinId: null, exitPinId: null };
+
+    const pins = await ctx.db
+      .query("mapPins")
+      .withIndex("by_notion", (q) => q.eq("notionId", notionId))
+      .collect();
+    const routes = await ctx.db
+      .query("mapRoutes")
+      .withIndex("by_notion", (q) => q.eq("notionId", notionId))
+      .collect();
+
+    return {
+      pins: pins.map((p) => ({ id: p._id, kind: p.kind, lat: p.lat, lng: p.lng, label: p.label ?? null })),
+      routes: routes.map((r) => ({
+        id: r._id,
+        mode: r.mode,
+        coordinates: r.coordinates,
+        distanceMeters: r.distanceMeters ?? null,
+        durationSeconds: r.durationSeconds ?? null,
+        label: r.label ?? null,
+        color: r.color ?? null,
+      })),
+      enterPinId: notion.enterPinId ?? null,
+      exitPinId: notion.exitPinId ?? null,
+    };
+  },
+});
+
+/**
  * Saves a route. Any member may add one — routes belong to the Notion, not
  * to whoever drew them (mirrors convex/votes.ts). When the caller doesn't
  * already know which pin a "drawn"/"freedraw" endpoint belongs to, this

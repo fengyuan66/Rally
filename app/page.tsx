@@ -14,7 +14,7 @@ import { CreateNotion } from "@/components/CreateNotion";
 import { JoinByName } from "@/components/JoinByName";
 import { MyNotionsPanel } from "@/components/MyNotionsPanel";
 import { Id } from "@/convex/_generated/dataModel";
-import type { MeetingPlacePick, NotionPin, PlacePin, StatusPin, WalkingRoute } from "@/components/RallyMap";
+import type { MapPin, MapRoute, MeetingPlacePick, NotionPin, PlacePin, StatusPin, WalkingRoute } from "@/components/RallyMap";
 import {
   DEFAULT_PLACE_DISPLAY_RADIUS_METERS,
   MAX_PLACE_DISPLAY_RADIUS_METERS,
@@ -76,9 +76,21 @@ export default function Home() {
     api.notions.get,
     selectedNotionId ? { notionId: selectedNotionId } : "skip",
   );
+  // The tapped Notion's map plan — pins and routes — shown as a preview on the
+  // discovery map before joining (CM6). Empty for a private Notion the viewer
+  // isn't in.
+  const selectedPreview = useQuery(
+    api.mapFeatures.previewFeatures,
+    selectedNotionId ? { notionId: selectedNotionId } : "skip",
+  );
+  // A set of [lng, lat] points handed to the map to frame; set once per
+  // selection so the camera doesn't re-fit on every reactive plan update.
+  const [fitBounds, setFitBounds] = useState<[number, number][] | null>(null);
+  const lastFittedNotionRef = useRef<string | null>(null);
 
+  const selectedEnterPoint = selectedNotion?.enterPoint;
   useEffect(() => {
-    if (!selectedRouteOrigin || !selectedNotion) {
+    if (!selectedRouteOrigin || !selectedEnterPoint) {
       setWalkingRoute(null);
       setWalkingRouteError(null);
       return;
@@ -86,9 +98,11 @@ export default function Home() {
     let cancelled = false;
     setWalkingRoute(null);
     setWalkingRouteError(null);
+    // Route to the ENTER point (where the group gathers to start, CM6), not the
+    // Notion's base marker — they coincide until the owner sets a start point.
     void getWalkingRoute({
       from: selectedRouteOrigin,
-      to: { lat: selectedNotion.notion.lat, lng: selectedNotion.notion.lng },
+      to: selectedEnterPoint,
     }).then((route) => {
       if (!cancelled) setWalkingRoute(route);
     }).catch((error) => {
@@ -99,7 +113,8 @@ export default function Home() {
       }
     });
     return () => { cancelled = true; };
-  }, [selectedRouteOrigin?.lat, selectedRouteOrigin?.lng, selectedNotion?.notion.lat, selectedNotion?.notion.lng, getWalkingRoute]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedRouteOrigin?.lat, selectedRouteOrigin?.lng, selectedEnterPoint?.lat, selectedEnterPoint?.lng, getWalkingRoute]);
 
   useEffect(() => {
     if (!location) {
@@ -204,6 +219,45 @@ export default function Home() {
     type: n.type,
   }));
 
+  // The selected Notion's sandbox plan, mapped into RallyMap's shapes. Only
+  // present while a Notion is selected, so the discovery map is otherwise clean.
+  const previewPins: MapPin[] = (selectedPreview?.pins ?? []).map((p) => ({
+    id: p.id,
+    kind: p.kind,
+    lat: p.lat,
+    lng: p.lng,
+    label: p.label ?? undefined,
+  }));
+  const previewRoutes: MapRoute[] = (selectedPreview?.routes ?? []).map((r) => ({
+    id: r.id,
+    mode: r.mode,
+    coordinates: r.coordinates,
+    distanceMeters: r.distanceMeters ?? undefined,
+    durationSeconds: r.durationSeconds ?? undefined,
+    label: r.label ?? undefined,
+    color: r.color ?? undefined,
+  }));
+  const previewEnterRef = selectedPreview?.enterPinId ?? "base";
+  const previewExitRef = selectedPreview?.exitPinId ?? "base";
+
+  // Frame the whole plan once its data has arrived for a freshly tapped Notion:
+  // the base point, every pin, and every route vertex. Guarded so a later plan
+  // edit (or the route loading) doesn't yank the camera again.
+  useEffect(() => {
+    if (!selectedNotionId) {
+      lastFittedNotionRef.current = null;
+      setFitBounds(null);
+      return;
+    }
+    if (!selectedNotion || selectedPreview === undefined) return;
+    if (lastFittedNotionRef.current === selectedNotionId) return;
+    const coords: [number, number][] = [[selectedNotion.notion.lng, selectedNotion.notion.lat]];
+    for (const p of selectedPreview.pins) coords.push([p.lng, p.lat]);
+    for (const r of selectedPreview.routes) for (const c of r.coordinates) coords.push([c.lng, c.lat]);
+    lastFittedNotionRef.current = selectedNotionId;
+    setFitBounds(coords);
+  }, [selectedNotionId, selectedNotion, selectedPreview]);
+
   async function handleJoinSelectedNotion() {
     if (!selectedNotionId || !userId) return;
     setJoiningSelectedNotion(true);
@@ -228,6 +282,11 @@ export default function Home() {
           setWalkingRouteError(location ? null : "Waiting for your location before calculating a route.");
         }}
         walkingRoute={walkingRoute}
+        mapPins={previewPins}
+        mapRoutes={previewRoutes}
+        enterRef={previewEnterRef}
+        exitRef={previewExitRef}
+        fitBounds={fitBounds}
         pickingMeetingPlace={mode === "create" && pickingMeetingPlace}
         onMeetingPlacePick={(place) => {
           setMeetingPlace(place);

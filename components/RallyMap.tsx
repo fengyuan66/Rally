@@ -491,6 +491,14 @@ interface RallyMapProps {
   onSetExitPoint?: (ref: string) => void;
   /** Menu action: delete this pin (never fired for the base). */
   onDeletePin?: (pinId: string) => void;
+
+  /**
+   * Ask the map to frame a set of `[lng, lat]` points (collabmap.md CM6): the
+   * discovery map fits a tapped Notion's plan — its base, pins, and routes — so
+   * the whole thing is on screen. A new array reference triggers one fit; pass
+   * null/empty to leave the camera alone.
+   */
+  fitBounds?: [number, number][] | null;
 }
 
 export default function RallyMap({
@@ -521,6 +529,7 @@ export default function RallyMap({
   onSetEnterPoint,
   onSetExitPoint,
   onDeletePin,
+  fitBounds,
 }: RallyMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -779,6 +788,9 @@ export default function RallyMap({
   // whether the viewer owns the Notion. Reads the callback/owner refs live so
   // the once-registered marker click handlers always see current values.
   const openPointMenu = (map: maplibregl.Map, lngLat: [number, number], ref: string, kind: PointKind) => {
+    // The menu is a room-editing affordance. Where none of its actions are
+    // wired (the read-only discovery-map preview), it never opens.
+    if (!onSetEnterPointRef.current && !onSetExitPointRef.current && !onDeletePinRef.current) return;
     const owner = isOwnerRef.current === true;
     const canEnter = kind !== "end";
     const canExit = kind !== "start";
@@ -1529,6 +1541,23 @@ export default function RallyMap({
     baseMarkerRef.current = marker;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [notionBase?.lat, notionBase?.lng, notionBase?.color, notionBase?.label, enterRef, exitRef, isOwner]);
+
+  // Frame a set of points on request (CM6): the discovery map fits a tapped
+  // Notion's plan into view. A single point just eases to it; two or more get a
+  // padded fitBounds so the whole plan — base, pins, routes — is on screen.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !fitBounds || fitBounds.length === 0) return;
+    if (fitBounds.length === 1) {
+      map.easeTo({ center: fitBounds[0], zoom: Math.max(map.getZoom(), 15) });
+      return;
+    }
+    const bounds = fitBounds.reduce(
+      (acc, coord) => acc.extend(coord),
+      new maplibregl.LngLatBounds(fitBounds[0], fitBounds[0]),
+    );
+    map.fitBounds(bounds, { padding: 80, maxZoom: 16, duration: 600 });
+  }, [fitBounds]);
 
   // Radius-selector circle — redraw whenever the caller changes `radiusMeters`.
   useEffect(() => {

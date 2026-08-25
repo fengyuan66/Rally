@@ -256,6 +256,18 @@ ends*, distinct from the sandbox START/END pins.
   (the base can't be deleted).
 - **Trail color.** The saved co-create routes darkened from sky-blue
   (`#38bdf8`) to `#1d4ed8` so a solid path no longer reads as a river.
+- **Walking line targets the ENTER point.** `notions.get` now returns resolved
+  `enterPoint`/`exitPoint` (the referenced pin's coordinates, or the base when
+  unset), and both the discovery map and the room route the dotted "you → here"
+  walking line to `enterPoint` rather than the base marker.
+- **Discovery-map plan preview.** Tapping a Notion pin on the home map shows its
+  sandbox plan — pins and drawn routes, via the membership-free
+  `mapFeatures.previewFeatures` (private Notions reveal nothing to non-members)
+  — and the camera fits the whole plan (base + pins + routes) into view. The
+  point menu stays a room-only affordance: it never opens on the read-only
+  preview.
 
-*Done when:* the owner can move the meeting point by drag or by search, and set
-ENTER/EXIT points whose green/red halos update live for everyone. ✅
+*Done when:* the owner can move the meeting point by drag or by search, set
+ENTER/EXIT points whose green/red halos update live for everyone, the walking
+line leads to the ENTER point, and tapping a Notion previews its plan framed on
+screen. ✅

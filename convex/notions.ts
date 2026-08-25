@@ -369,6 +369,21 @@ export const get = query({
       pendingRequestCount = pending.length;
     }
 
+    // Resolved ENTER/EXIT points (collabmap.md CM5/CM6). Each is the referenced
+    // pin's coordinates, or the Notion's base point when unset — so a caller
+    // (the walking-route target, say) never has to load the pins itself. A pin
+    // is only followed when the caller may see the plan (a member, or any
+    // non-private Notion); otherwise it falls back to the base point, which is
+    // already public.
+    const canSeePlan = isMember || notion.type !== "private";
+    const resolvePoint = async (pinId: Id<"mapPins"> | undefined) => {
+      if (pinId && canSeePlan) {
+        const pin = await ctx.db.get(pinId);
+        if (pin && pin.notionId === notionId) return { lat: pin.lat, lng: pin.lng };
+      }
+      return { lat: notion.lat, lng: notion.lng };
+    };
+
     return {
       notion: isMember ? memberNotion(notion) : publicNotion(notion),
       members,
@@ -376,6 +391,8 @@ export const get = query({
       isFull: notion.memberCap !== undefined && memberRows.length >= notion.memberCap,
       myJoinRequest: myRequest?.state ?? null,
       pendingRequestCount,
+      enterPoint: await resolvePoint(notion.enterPinId),
+      exitPoint: await resolvePoint(notion.exitPinId),
     };
   },
 });

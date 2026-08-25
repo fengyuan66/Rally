@@ -187,23 +187,27 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
     return () => clearTimeout(timer);
   }, [routeError]);
 
+  const enterPoint = data?.enterPoint;
   useEffect(() => {
-    if (!location || !data) {
+    if (!location || !enterPoint) {
       setWalkingRoute(null);
       return;
     }
     let cancelled = false;
     setWalkingRoute(null);
+    // The walking line always leads to the ENTER point — where the group
+    // actually gathers to start (CM6) — which defaults to the base point.
     void getWalkingRoute({
       from: location,
-      to: { lat: data.notion.lat, lng: data.notion.lng },
+      to: enterPoint,
     }).then((route) => {
       if (!cancelled) setWalkingRoute(route);
     }).catch((error) => {
       console.warn("Could not calculate walking route:", error);
     });
     return () => { cancelled = true; };
-  }, [location?.lat, location?.lng, data?.notion.lat, data?.notion.lng, getWalkingRoute]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location?.lat, location?.lng, enterPoint?.lat, enterPoint?.lng, getWalkingRoute]);
 
   if (data === undefined || !userId) {
     return <main className="flex h-dvh items-center justify-center">Loading…</main>;
