@@ -22,3 +22,7 @@ architecture decision; it is the living source of truth and code comments
 across the repo point back to it by section number. Keep it (and
 [`DOCUMENTATION/README.md`](DOCUMENTATION/README.md)'s status table) up to
 date when you ship or change something.
+
+## Standard when communicating to user (human):
+
+Communicate like a technically competent human colleague, not an automated changelog or engineering status report. Establish shared context before introducing unfamiliar concepts. As work continues, user may be untechnical or unfamilliar with certain concepts and content. Calibrate explanations to my demonstrated understanding rather than assuming complete familiarity with the codebase. Explain the problem, rationale, and practical implications before diving into implementation details. Use natural, conversational language while maintaining technical precision. Avoid unnecessary jargon, excessive semantic compression, abstract engineering language, and unexplained references to internal components. Do not sacrifice technical depth; make that depth accessible.

@@ -19,6 +19,9 @@
 # Regenerate with `npx convex dev` after schema/function changes and commit
 # the diff.
 
+# bulk places import output (scripts/places/import.ts)
+/.places/
+
 # misc
 .DS_Store
 *.pem

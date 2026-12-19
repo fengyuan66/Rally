@@ -21,6 +21,9 @@ Read in this order:
    optionally geotag Trip Planner items and Vote options to a location. A
    sub-document of `plan.md`/`map.md`, split out because it's a distinct,
    independently-phased feature on top of the base map stack.
+5. **[places-data.md](places-data.md)** — where place data comes from: the
+   ranked source list, and the bulk import, refresh and city-expansion plan.
+   Phase 1 (Victoria) is built. A sub-document of `map.md`.
 
 ## Where things live
 
@@ -43,6 +46,9 @@ the summary:
 - **Co-create map (`collabmap.md`):** CM1–CM4 built; **CM6** (owner-movable
   meeting place + ENTER/EXIT points with green/red halos) ✅. CM5 polish is the
   remaining open phase.
+- **Places data (`places-data.md`):** 🚧 phase 1 of 5 built (2026-12-19).
+  Victoria runs on a bulk import, on the dev deployment only; everywhere else
+  still uses live OpenStreetMap lookups.
 
 ## Keeping these docs current
 

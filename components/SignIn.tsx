@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useAuthActions } from "@convex-dev/auth/react";
+import { AgentTestLogin } from "./AgentTestLogin";
 
 // Email + password sign-in / sign-up. Replaces lib/devUser.ts, which minted a
 // throwaway `users` row per browser and trusted the client to say who it was.
@@ -107,6 +108,7 @@ export function SignIn() {
         >
           {flow === "signIn" ? "New here? Create an account" : "Already have an account? Sign in"}
         </button>
+        {flow === "signIn" && <AgentTestLogin />}
       </div>
     </main>
   );

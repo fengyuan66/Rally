@@ -1,20 +1,26 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
+import { paginationOptsValidator } from "convex/server";
 import { internal } from "./_generated/api";
 import { publicProfile, requireMember } from "./identity";
 
 export const list = query({
-  args: { notionId: v.id("notions") },
-  handler: async (ctx, { notionId }) => {
+  args: { notionId: v.id("notions"), paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { notionId, paginationOpts }) => {
     await requireMember(ctx, notionId);
-    const messages = await ctx.db
+    // Newest first, so the first page is the recent chat; the client reverses it.
+    const result = await ctx.db
       .query("messages")
       .withIndex("by_notion", (q) => q.eq("notionId", notionId))
-      .collect();
+      .order("desc")
+      .paginate(paginationOpts);
 
-    return await Promise.all(
-      messages.map(async (m) => ({ ...m, user: publicProfile(await ctx.db.get(m.userId)) })),
-    );
+    return {
+      ...result,
+      page: await Promise.all(
+        result.page.map(async (m) => ({ ...m, user: publicProfile(await ctx.db.get(m.userId)) })),
+      ),
+    };
   },
 });
 

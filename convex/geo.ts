@@ -1,3 +1,12 @@
+/**
+ * Latitude band that contains every point within `radiusMeters`, for an index
+ * range scan. Slightly generous; callers still filter by true distance.
+ */
+export function latBand(lat: number, radiusMeters: number) {
+  const pad = radiusMeters / 111_000;
+  return { min: lat - pad, max: lat + pad };
+}
+
 export function haversineMeters(aLat: number, aLng: number, bLat: number, bLng: number) {
   const R = 6371000;
   const toRad = (d: number) => (d * Math.PI) / 180;

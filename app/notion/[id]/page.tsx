@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { use, useEffect, useState } from "react";
-import { useAction, useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
@@ -61,7 +61,11 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
   // them until we know this user is in the room.
   const isMember =
     data && userId ? data.members.some((m) => m.userId === userId) : false;
-  const messages = useQuery(api.messages.list, isMember ? { notionId } : "skip");
+  const {
+    results: recentMessages,
+    status: messagesStatus,
+    loadMore: loadOlderMessages,
+  } = usePaginatedQuery(api.messages.list, isMember ? { notionId } : "skip", { initialNumItems: 50 });
   const joinNotion = useMutation(api.notions.join);
   const getWalkingRoute = useAction(api.walking.route);
   const [joining, setJoining] = useState(false);
@@ -281,11 +285,13 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
     );
   }
 
-  if (messages === undefined) {
+  if (messagesStatus === "LoadingFirstPage") {
     return <main className="flex h-dvh items-center justify-center">Loading…</main>;
   }
 
   const currentUserId = userId;
+  // The server returns newest first; chat reads oldest at the top.
+  const messages = [...recentMessages].reverse();
   const { notion, members } = data;
   // Falls back to the Notion's own meeting point so "attach a place" search
   // in the group tools still works before the browser's live GPS fix lands.
@@ -504,6 +510,7 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
           {activeTab === "chat" ? (
             <>
               <div className="mt-3 min-h-44 flex-1 space-y-2 rounded-xl bg-neutral-50 p-3">
+                {(messagesStatus === "CanLoadMore" || messagesStatus === "LoadingMore") && <button onClick={() => loadOlderMessages(50)} disabled={messagesStatus === "LoadingMore"} className="w-full text-xs font-semibold text-blue-600">{messagesStatus === "LoadingMore" ? "Loading…" : "Load older messages"}</button>}
                 {messages.length === 0 && <p className="text-sm text-neutral-400">No messages yet.</p>}
                 {messages.map((message) => <div key={message._id} className="text-sm"><span className="font-semibold">{message.user?.name ?? "someone"}: </span>{message.body}</div>)}
               </div>

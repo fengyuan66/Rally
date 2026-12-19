@@ -27,6 +27,7 @@ import type * as mapFeatures from "../mapFeatures.js";
 import type * as messages from "../messages.js";
 import type * as notions from "../notions.js";
 import type * as places from "../places.js";
+import type * as placesImport from "../placesImport.js";
 import type * as reviews from "../reviews.js";
 import type * as schedule from "../schedule.js";
 import type * as seed from "../seed.js";
@@ -65,6 +66,7 @@ declare const fullApi: ApiFromModules<{
   messages: typeof messages;
   notions: typeof notions;
   places: typeof places;
+  placesImport: typeof placesImport;
   reviews: typeof reviews;
   schedule: typeof schedule;
   seed: typeof seed;

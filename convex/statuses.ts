@@ -1,6 +1,6 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
-import { haversineMeters } from "./geo";
+import { haversineMeters, latBand } from "./geo";
 import { publicProfile, requireUserId } from "./identity";
 
 // A status counts as stale after this long with no re-broadcast.
@@ -65,19 +65,23 @@ export const nearby = query({
   handler: async (ctx, args) => {
     const viewerId = await requireUserId(ctx);
     const cutoff = Date.now() - STALE_MS;
-    const active = await ctx.db
+    // Read only the latitude band around the caller, not every active status.
+    const band = latBand(args.lat, args.radiusMeters);
+    const inBand = await ctx.db
       .query("statuses")
-      .withIndex("by_active", (q) => q.eq("active", true))
-      .collect();
+      .withIndex("by_active_and_lat", (q) =>
+        q.eq("active", true).gte("lat", band.min).lte("lat", band.max),
+      )
+      .take(1000);
 
-    const withinRange = active.filter(
-      (s) =>
-        (s.isDemo || s.lastSeenAt >= cutoff) &&
-        s.userId !== viewerId &&
-        haversineMeters(args.lat, args.lng, s.lat, s.lng) <= args.radiusMeters,
-    );
-
-    const limited = withinRange.slice(0, args.limit ?? 50);
+    // Nearest first, so the limit drops the farthest people.
+    const limited = inBand
+      .filter((s) => (s.isDemo || s.lastSeenAt >= cutoff) && s.userId !== viewerId)
+      .map((s) => ({ s, distance: haversineMeters(args.lat, args.lng, s.lat, s.lng) }))
+      .filter(({ distance }) => distance <= args.radiusMeters)
+      .sort((a, b) => a.distance - b.distance)
+      .slice(0, args.limit ?? 50)
+      .map(({ s }) => s);
 
     return await Promise.all(
       limited.map(async (s) => ({

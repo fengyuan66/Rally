@@ -49,7 +49,7 @@ export async function getWalkingRoute(waypoints: { lat: number; lng: number }[])
     throw new Error("Walking directions are not configured. Add ORS_API_KEY to this Convex deployment.");
   }
 
-  const response = await fetch("https://api.openrouteservice.org/v2/directions/foot-walking/geojson", {
+  const response = await fetch("https://api.heigit.org/openrouteservice/v2/directions/foot-walking/geojson", {
     method: "POST",
     headers: { Authorization: apiKey, "Content-Type": "application/json" },
     body: JSON.stringify({ coordinates: waypoints.map((p) => [p.lng, p.lat]) }),

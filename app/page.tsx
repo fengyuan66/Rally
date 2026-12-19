@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
 import { api } from "@/convex/_generated/api";
@@ -15,13 +15,8 @@ import { JoinByName } from "@/components/JoinByName";
 import { MyNotionsPanel } from "@/components/MyNotionsPanel";
 import { Id } from "@/convex/_generated/dataModel";
 import type { MapPin, MapRoute, MeetingPlacePick, NotionPin, PlacePin, StatusPin, WalkingRoute } from "@/components/RallyMap";
-import {
-  DEFAULT_PLACE_DISPLAY_RADIUS_METERS,
-  MAX_PLACE_DISPLAY_RADIUS_METERS,
-  PLACE_TILE_RADIUS_METERS,
-  placeFetchCellKey,
-  placePrefetchTileCenters,
-} from "@/lib/places";
+import { PLACE_TILE_RADIUS_METERS, placeFetchCellKey, placePrefetchTileCenters } from "@/lib/places";
+import { type Bounds, type TileRange, tileRangeForView } from "@/lib/placeTiles";
 import {
   clampSearchRadius,
   DEFAULT_SEARCH_RADIUS_METERS,
@@ -40,9 +35,9 @@ export default function Home() {
   const router = useRouter();
   const { userId } = useCurrentUser();
   const [location, setLocation] = useState<{ lat: number; lng: number } | null>(null);
-  // The blue pin follows every GPS reading, while the place query only moves
-  // after a meaningful change. This avoids rebuilding MapLibre's entire place
-  // source for normal GPS jitter.
+  // The blue pin follows every GPS reading, while this only moves after a
+  // meaningful change, so GPS jitter neither re-tops the place cache nor
+  // recalculates every place's distance.
   const [placeQueryLocation, setPlaceQueryLocation] = useState<{
     lat: number;
     lng: number;
@@ -130,26 +125,18 @@ export default function Home() {
     );
   }, [location]);
 
-  // The display can be wider than one provider request because it reads from
-  // the shared, multi-tile cache filled below.
-  const placeDisplayRadiusMeters = Math.min(
-    Math.max(searchRadiusMeters, DEFAULT_PLACE_DISPLAY_RADIUS_METERS),
-    MAX_PLACE_DISPLAY_RADIUS_METERS,
-  );
-  const places = useQuery(
-    api.places.nearby,
-    placeQueryLocation && showPlaces
-      ? {
-          lat: placeQueryLocation.lat,
-          lng: placeQueryLocation.lng,
-          radiusMeters: placeDisplayRadiusMeters,
-          limit: 400,
-        }
-      : "skip",
-  );
+  // Places load for whatever the map is showing, in whole tiles, so a small pan
+  // keeps the same query. Null means zoomed out too far for places to help.
+  const [placeRange, setPlaceRange] = useState<TileRange | null>(null);
+  const handleViewChange = useCallback((bounds: Bounds) => {
+    const next = tileRangeForView(bounds);
+    setPlaceRange((previous) => (JSON.stringify(previous) === JSON.stringify(next) ? previous : next));
+  }, []);
+  const places = useQuery(api.places.inView, placeRange && showPlaces ? placeRange : "skip");
 
-  // Cache the tile under the user first, then queue its eight neighbours. A
-  // fixed tile has a 30-day Convex TTL, and serializing the queue avoids
+  // Outside the imported regions (lib/placeRegions.ts) places still come from
+  // Overpass: cache the tile under the user first, then queue its eight
+  // neighbours. Inside one, each call returns without fetching. A fixed tile has a 30-day Convex TTL, and serializing the queue avoids
   // a burst of Overpass requests when the map opens or the user moves.
   const ensurePlaces = useAction(api.places.ensureNearby);
   const requestedCellsRef = useRef(new Set<string>());
@@ -188,7 +175,7 @@ export default function Home() {
 
   const lastPlacePinsRef = useRef<PlacePin[]>([]);
   const placePins = useMemo<PlacePin[]>(() => {
-    if (!showPlaces) return [];
+    if (!showPlaces || !placeRange) return [];
     // Convex returns undefined while switching query arguments. Keeping the
     // last successful result prevents an empty source from flashing onscreen.
     if (places === undefined) return lastPlacePinsRef.current;
@@ -201,11 +188,16 @@ export default function Home() {
       address: p.address,
       openingHours: p.openingHours,
       website: p.website,
-      distanceMeters: p.distanceMeters,
+      phone: p.phone,
+      source: p.source,
+      rank: p.rank,
+      distanceMeters: placeQueryLocation
+        ? Math.round(haversineMeters(placeQueryLocation.lat, placeQueryLocation.lng, p.lat, p.lng))
+        : undefined,
     }));
     lastPlacePinsRef.current = next;
     return next;
-  }, [places, showPlaces]);
+  }, [places, showPlaces, placeRange, placeQueryLocation]);
 
   const statusPins: StatusPin[] = (nearby ?? [])
     .filter((n) => n.user)
@@ -275,6 +267,7 @@ export default function Home() {
         statuses={statusPins}
         notions={notionPins}
         places={placePins}
+        onViewChange={handleViewChange}
         onLocate={setLocation}
         onNotionClick={(id) => {
           setSelectedNotionId(id as Id<"notions">);
@@ -344,7 +337,7 @@ export default function Home() {
               <span className="font-medium">Show real places</span>
               {showPlaces && (
                 <span className="ml-auto text-xs text-neutral-500">
-                  {places === undefined ? "loading…" : `${places.length} nearby`}
+                  {!placeRange ? "zoom in to see them" : places === undefined ? "loading…" : `${places.length} on the map`}
                 </span>
               )}
             </label>

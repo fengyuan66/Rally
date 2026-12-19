@@ -215,6 +215,8 @@ These decisions are made. Do not revisit them without a reason recorded here.
 
 **Deferred on purpose.** The app does not use the `@convex-dev/geospatial` component or the `@convex-dev/presence` component yet. At MVP scale — hundreds of active users in one area — a plain latitude/longitude filter and a `lastSeenAt` timestamp do the same job with less setup. The geospatial component is also still in beta. Add these components when a real query gets slow, not before.
 
+**Keeping database reading bounded.** Open Notions and active statuses are read through a latitude-range index (`by_state_and_lat`, `by_active_and_lat`), so the app does not read the whole world to show one neighbourhood. Chat loads the newest 50 messages and fetches older ones on request.
+
 **Key safety.** The GMI Cloud key is a server key. It lives in the Convex environment, not in `.env.local` and never in client code. The MapTiler key is a public key and can go in `.env.local`.
 
 ### M0 — Scaffold ✅ done
@@ -237,7 +239,7 @@ Put every element from the map elements list in [map.md](map.md) on screen: Noti
 
 *Done when:* a user can find and join a Notion from the map alone, without the AI.
 
-Built as [components/RallyMap.tsx](../components/RallyMap.tsx) and [components/DiscoverPanel.tsx](../components/DiscoverPanel.tsx). One element beyond the original map.md list shipped too: a real-venue dot layer sourced from OpenStreetMap ([convex/places.ts](../convex/places.ts), [components/PlacePicker.tsx](../components/PlacePicker.tsx)), with a walking route/ETA line from [convex/walking.ts](../convex/walking.ts).
+Built as [components/RallyMap.tsx](../components/RallyMap.tsx) and [components/DiscoverPanel.tsx](../components/DiscoverPanel.tsx). One element beyond the original map.md list shipped too: a real-venue dot layer sourced from Overture Maps and OpenStreetMap ([convex/places.ts](../convex/places.ts), [components/PlacePicker.tsx](../components/PlacePicker.tsx)), with a walking route/ETA line from [convex/walking.ts](../convex/walking.ts).
 
 ### M3 — Identity and trust ✅ done
 
@@ -246,6 +248,8 @@ Replace the development identity with real accounts. Add the about-me profile fr
 *Done when:* a user without an ID check cannot create a Public Notion, and a user can leave a review after a Notion closes.
 
 Built as [components/AuthGate.tsx](../components/AuthGate.tsx) / [components/SignIn.tsx](../components/SignIn.tsx) (`@convex-dev/auth`), [components/ProfileEditor.tsx](../components/ProfileEditor.tsx), [components/IdCheckPanel.tsx](../components/IdCheckPanel.tsx) + [convex/idCheck.ts](../convex/idCheck.ts), [components/ReviewPanel.tsx](../components/ReviewPanel.tsx) / [components/ReviewStanding.tsx](../components/ReviewStanding.tsx) + [convex/reviews.ts](../convex/reviews.ts), and [components/CheckInPanel.tsx](../components/CheckInPanel.tsx) + [convex/checkins.ts](../convex/checkins.ts).
+
+**Local agent test sign-in.** `components/AgentTestLogin.tsx` and `app/api/agent-test-login/route.ts` are an isolated, opt-in development seam for live test agents. It appears only when `NODE_ENV=development` and all of these unprefixed values are set in the local `.env` or `.env.local`: `RALLY_AGENT_LOGIN_ENABLED=true`, `RALLY_AGENT_LOGIN_NAME`, `RALLY_AGENT_LOGIN_EMAIL`, and `RALLY_AGENT_LOGIN_PASSWORD`. The route reads the email and password only on the Next server and returns a normal Convex Auth session, never the password. It is a 404 outside development or when incomplete. Delete those two files and the `<AgentTestLogin />` line in `SignIn.tsx` to remove it completely.
 
 **Caveat carried forward, not a gap in this milestone:** [convex/idCheckProvider.ts](../convex/idCheckProvider.ts) is a documented stub — it checks shape and age only, not a real document. The file is written so a real vendor (Persona, Stripe Identity, Veriff, Onfido, …) is a one-line swap (`idDocumentProvider`), but that swap has not happened. Treat the ID check as feature-complete for the milestone, not as production-ready trust and safety.
 
@@ -271,6 +275,7 @@ Add outside connections to Discord and other social apps. Add Business / Sponsor
 - ✅ **Opt-in contact sharing (section 3.6).** Built. The `contactShares` table ([convex/schema.ts](../convex/schema.ts)) holds each sharer's per-member, per-field choice, keyed by (Notion, sharer, recipient). [convex/contacts.ts](../convex/contacts.ts) has the `share`, `revoke`, and `forNotion` functions. Every rule is server-side: a user shares only their own details, only with a fellow member of a closed Notion, and reads a detail only if another member shared it with that user — the default is share-nothing. The UI is [components/ContactSharePanel.tsx](../components/ContactSharePanel.tsx), on the closed-only "📇 Contacts" tab in [app/notion/[id]/page.tsx](../app/notion/[id]/page.tsx). The two open questions for section 3.6 are answered in section 5 ("Contact sharing — DECIDED").
 
 **What is still open, in build order:**
+- 🚧 **Bulk places import.** Phase 1 is built: Victoria comes from a bulk Overture import (dev deployment only), the map loads whatever is on screen, and the place picker searches the whole city. Still open: production, Metro Vancouver, the monthly job, and retiring live Overpass calls, which still serve everywhere else. Details: [places-data.md](places-data.md).
 - ⬜ **Mobile (React Native) evaluation.** Not started. The web MVP has not yet been evaluated with real users, which section 5's remaining open question ("AI status input" — where the first pool of active users comes from) also depends on.
 
 ---

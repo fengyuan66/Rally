@@ -1,7 +1,7 @@
 import { internalMutation, mutation, query, MutationCtx, QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { Doc, Id } from "./_generated/dataModel";
-import { haversineMeters } from "./geo";
+import { haversineMeters, latBand } from "./geo";
 import { publicProfile, requireMember, requireOwner, requireUserId } from "./identity";
 import { ensureCheckIn, markNoShows } from "./checkins";
 import {
@@ -289,24 +289,29 @@ export const open = query({
   args: { lat: v.number(), lng: v.number(), radiusMeters: v.number() },
   handler: async (ctx, args) => {
     const userId = await requireUserId(ctx);
-    const candidates = await ctx.db
+    // Read only the latitude band around the caller, not every open Notion.
+    const band = latBand(args.lat, args.radiusMeters);
+    const inBand = await ctx.db
       .query("notions")
-      .withIndex("by_state", (q) => q.eq("state", "open"))
-      .collect();
-
-    return (
-      candidates
-        // A private Notion never appears in public discovery. Its owner still
-        // sees it on their map, even outside the usual nearby-radius rule, so
-        // it remains easy to get back to the room they created.
-        .filter((n) => n.type !== "private" || n.createdBy === userId)
-        .filter(
-          (n) =>
-            (n.type === "private" && n.createdBy === userId) ||
-            haversineMeters(args.lat, args.lng, n.lat, n.lng) <= args.radiusMeters,
-        )
-        .map(publicNotion)
+      .withIndex("by_state_and_lat", (q) =>
+        q.eq("state", "open").gte("lat", band.min).lte("lat", band.max),
+      )
+      .take(1000);
+    const nearbyPublic = inBand.filter(
+      (n) =>
+        n.type !== "private" &&
+        haversineMeters(args.lat, args.lng, n.lat, n.lng) <= args.radiusMeters,
     );
+
+    // A private Notion never appears in public discovery. Its owner still
+    // sees it on their map, even outside the usual nearby-radius rule, so
+    // it remains easy to get back to the room they created.
+    const own = await ctx.db
+      .query("notions")
+      .withIndex("by_created_by_and_state", (q) => q.eq("createdBy", userId).eq("state", "open"))
+      .take(100);
+
+    return [...nearbyPublic, ...own.filter((n) => n.type === "private")].map(publicNotion);
   },
 });
 

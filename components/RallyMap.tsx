@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { PLACE_CATEGORY_COLORS, PLACE_FALLBACK_COLOR, categoryById } from "@/lib/places";
+import type { Bounds } from "@/lib/placeTiles";
 
 // A neutral initial view while the browser asks for location permission. This
 // is deliberately not a city-specific fallback: an approximate map view must
@@ -26,7 +27,7 @@ export interface NotionPin {
   type: "public" | "private" | "business";
 }
 
-// A real-world venue from the OpenStreetMap cache (convex/places.ts).
+// A real-world place (convex/places.ts).
 export interface PlacePin {
   id: string;
   lat: number;
@@ -36,7 +37,13 @@ export interface PlacePin {
   address?: string;
   openingHours?: string;
   website?: string;
-  distanceMeters: number;
+  phone?: string;
+  /** Which data set the place came from; decides the credit line. */
+  source: "osm" | "overture";
+  /** Higher-ranked places win when labels would overlap. */
+  rank: number;
+  /** Omitted until the viewer's own location is known. */
+  distanceMeters?: number;
 }
 
 export interface MeetingPlacePick {
@@ -246,6 +253,9 @@ function placesGeoJson(places: PlacePin[]) {
         address: p.address ?? "",
         openingHours: p.openingHours ?? "",
         website: p.website ?? "",
+        phone: p.phone ?? "",
+        source: p.source,
+        rank: p.rank,
         distanceMeters: p.distanceMeters,
       },
       geometry: { type: "Point" as const, coordinates: [p.lng, p.lat] },
@@ -258,12 +268,12 @@ function placesGeoJson(places: PlacePin[]) {
 // the same POIs does not make MapLibre replace the entire source.
 function placeSourceSignature(places: PlacePin[]) {
   return places
-    .map((p) => [p.id, p.lat, p.lng, p.name, p.category, p.address ?? "", p.openingHours ?? "", p.website ?? ""].join("\u001f"))
+    .map((p) => [p.id, p.lat, p.lng, p.name, p.category, p.address ?? "", p.openingHours ?? "", p.website ?? "", p.phone ?? "", p.source, p.rank].join("\u001f"))
     .sort()
     .join("\u001e");
 }
 
-// OSM names, addresses and URLs are third-party strings: build the popup with
+// Place names, addresses and URLs are third-party strings: build the popup with
 // textContent and vet the link's protocol rather than interpolating any of it
 // into HTML.
 function placePopupElement(props: Record<string, unknown>): HTMLElement {
@@ -300,6 +310,15 @@ function placePopupElement(props: Record<string, unknown>): HTMLElement {
     wrapper.append(line);
   }
 
+  const phone = str("phone");
+  if (/^[+\d][\d\s().-]{5,}$/.test(phone)) {
+    const link = document.createElement("a");
+    link.className = "mt-1 block text-xs font-medium text-blue-700 underline";
+    link.href = `tel:${phone.replace(/[^+\d]/g, "")}`;
+    link.textContent = phone;
+    wrapper.append(link);
+  }
+
   const website = str("website");
   if (/^https?:\/\//i.test(website)) {
     const link = document.createElement("a");
@@ -313,7 +332,14 @@ function placePopupElement(props: Record<string, unknown>): HTMLElement {
 
   const credit = document.createElement("p");
   credit.className = "mt-2 text-[10px] text-neutral-400";
-  credit.textContent = "© OpenStreetMap contributors";
+  // Opening hours only ever come from OpenStreetMap, whoever supplied the rest.
+  const fromOverture = str("source") === "overture";
+  credit.textContent = [
+    fromOverture ? "Overture Maps Foundation" : "",
+    !fromOverture || str("openingHours") ? "© OpenStreetMap contributors" : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   wrapper.append(credit);
 
   return wrapper;
@@ -418,8 +444,10 @@ function pointMenuElement(opts: {
 interface RallyMapProps {
   statuses: StatusPin[];
   notions: NotionPin[];
-  /** Real venues from the OSM cache, drawn as a dot layer under the pins. */
+  /** Real-world places, drawn as a dot layer under the pins. */
   places?: PlacePin[];
+  /** Called with the visible area once the map has loaded and after every move. */
+  onViewChange?: (bounds: Bounds) => void;
   onLocate: (location: { lat: number; lng: number } | null) => void;
   onNotionClick?: (id: string) => void;
   /** Radius (meters) of the draggable radius-selector circle around "you are here". Omit/undefined to hide it. */
@@ -505,6 +533,7 @@ export default function RallyMap({
   statuses,
   notions,
   places,
+  onViewChange,
   onLocate,
   onNotionClick,
   radiusMeters,
@@ -550,6 +579,8 @@ export default function RallyMap({
   statusesRef.current = statuses;
   const placesRef = useRef(places);
   placesRef.current = places;
+  const onViewChangeRef = useRef(onViewChange);
+  onViewChangeRef.current = onViewChange;
   const placePopupRef = useRef<maplibregl.Popup | null>(null);
   const placeSourceSignatureRef = useRef<string | null>(null);
   const radiusMetersRef = useRef(radiusMeters);
@@ -1124,9 +1155,11 @@ export default function RallyMap({
           type: "symbol",
           source: PLACES_SOURCE_ID,
           // Names only once the map is zoomed in enough for them not to pile up.
-          minzoom: 15,
+          minzoom: 14,
           layout: {
             "text-field": ["get", "name"],
+            // Lowest key is placed first, so the best-ranked name wins a clash.
+            "symbol-sort-key": ["-", 0, ["get", "rank"]],
             "text-size": 11,
             "text-offset": [0, 1.1],
             "text-anchor": "top",
@@ -1260,7 +1293,7 @@ export default function RallyMap({
         type: "line",
         source: ROUTE_SOURCE_ID,
         layout: { "line-cap": "round" },
-        paint: { "line-color": "#2563eb", "line-width": 3, "line-dasharray": [1, 1.5] },
+        paint: { "line-color": "#16a34a", "line-width": 3, "line-dasharray": [1, 1.5] },
       });
 
       // Saved co-create routes (CM2/CM3) — one source; a white casing layer
@@ -1312,6 +1345,19 @@ export default function RallyMap({
       });
 
       mapLoadedRef.current = true;
+
+      const reportView = () => {
+        const bounds = map.getBounds();
+        onViewChangeRef.current?.({
+          south: bounds.getSouth(),
+          west: bounds.getWest(),
+          north: bounds.getNorth(),
+          east: bounds.getEast(),
+        });
+      };
+      map.on("moveend", reportView);
+      map.on("resize", reportView);
+      reportView();
 
       // Paint with whatever data has arrived by now.
       const statusesSource = map.getSource(STATUSES_SOURCE_ID) as maplibregl.GeoJSONSource;
@@ -1412,7 +1458,7 @@ export default function RallyMap({
     });
   }, [statuses]);
 
-  // Place dots — the OSM venue layer.
+  // Place dots.
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapLoadedRef.current) return;

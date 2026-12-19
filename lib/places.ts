@@ -1,11 +1,10 @@
 import type { MoodId } from "./moods";
 
-// Real place data comes from OpenStreetMap via the public Overpass API:
-// free, keyless, and worldwide, which matches the rest of the stack's
-// free-tier choices (MapTiler tiles, GMI Cloud). map.md leaned Google
-// Places API (New) — that needs a billing-enabled Cloud key, so it stays
-// the later swap. Everything provider-specific lives in this file plus
-// convex/places.ts, so swapping means rewriting the fetch, not the schema.
+// Place categories, plus the settings for the older live OpenStreetMap fetch.
+// Regions in lib/placeRegions.ts come from a monthly bulk import instead
+// (DOCUMENTATION/places-data.md); everywhere else still asks the public
+// Overpass API until it is imported, at which point the Overpass half of this
+// file goes away.
 
 export interface OsmTagFilter {
   key: string;
@@ -19,8 +18,12 @@ export interface PlaceCategory {
   // Which mood chips this category is a sensible answer for. "surprise"
   // is deliberately absent everywhere — it means "all categories".
   moods: MoodId[];
-  // OSM tags that identify this category. Any one match is enough.
+  // OSM tags that identify this category. Any one match is enough. Empty for
+  // categories only the bulk import fills (scripts/places/categories.ts).
   tags: OsmTagFilter[];
+  // A convenience, not a destination: on the map, but never suggested as
+  // somewhere to meet.
+  amenity?: boolean;
 }
 
 export const PLACE_CATEGORIES: PlaceCategory[] = [
@@ -136,6 +139,15 @@ export const PLACE_CATEGORIES: PlaceCategory[] = [
       { key: "amenity", value: "arts_centre" },
     ],
   },
+  { id: "landmark", label: "landmark", emoji: "🏛️", moods: [], tags: [] },
+  { id: "beach", label: "beach", emoji: "🏖️", moods: ["active"], tags: [] },
+  { id: "dog_park", label: "dog park", emoji: "🐕", moods: ["active"], tags: [] },
+  { id: "playground", label: "playground", emoji: "🛝", moods: [], tags: [] },
+  { id: "shop", label: "fun shop", emoji: "🛍️", moods: ["chaotic"], tags: [] },
+  { id: "venue", label: "event venue", emoji: "🎤", moods: ["chaotic"], tags: [] },
+  { id: "community", label: "community centre", emoji: "🏘️", moods: ["active", "productive"], tags: [] },
+  { id: "washroom", label: "washroom", emoji: "🚻", moods: [], tags: [], amenity: true },
+  { id: "drinking_water", label: "drinking water", emoji: "🚰", moods: [], tags: [], amenity: true },
 ];
 
 // Dot colors for the map's place layer, grouped by feel: warm for food,
@@ -158,6 +170,15 @@ export const PLACE_CATEGORY_COLORS: Record<string, string> = {
   library: "#2563eb",
   study: "#0ea5e9",
   culture: "#4f46e5",
+  landmark: "#92400e",
+  beach: "#eab308",
+  dog_park: "#65a30d",
+  playground: "#14b8a6",
+  shop: "#e11d48",
+  venue: "#9333ea",
+  community: "#0284c7",
+  washroom: "#64748b",
+  drinking_water: "#38bdf8",
 };
 
 export const PLACE_FALLBACK_COLOR = "#6b7280";
@@ -172,10 +193,10 @@ export function categoryById(id: string): PlaceCategory | undefined {
   return PLACE_CATEGORIES.find((c) => c.id === id);
 }
 
-// "surprise" and any unrecognised mood mean "anything nearby".
+// "surprise" and any unrecognised mood mean "anywhere you could meet".
 export function categoriesForMood(mood: string): PlaceCategory[] {
   const matched = PLACE_CATEGORIES.filter((c) => (c.moods as string[]).includes(mood));
-  return matched.length > 0 ? matched : PLACE_CATEGORIES;
+  return matched.length > 0 ? matched : PLACE_CATEGORIES.filter((c) => !c.amenity);
 }
 
 export function categoryForTags(tags: Record<string, string>): PlaceCategory | undefined {
@@ -215,6 +236,8 @@ export const PLACE_TILE_SIZE_DEGREES = 0.1;
 export const PLACE_PREFETCH_GRID_RADIUS = 1;
 export const DEFAULT_PLACE_DISPLAY_RADIUS_METERS = 25_000;
 export const MAX_PLACE_DISPLAY_RADIUS_METERS = 25_000;
+// Searching by name may reach across a whole metro area.
+export const MAX_PLACE_SEARCH_RADIUS_METERS = 60_000;
 export const MAX_OVERPASS_RESULTS = 400;
 export const OVERPASS_TIMEOUT_SECONDS = 60;
 export const PLACE_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;

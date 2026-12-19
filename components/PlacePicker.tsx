@@ -32,19 +32,21 @@ interface PlacePickerProps {
   onTogglePicker?: () => void;
 }
 
+const NEARBY_LIMIT = 100;
+const MAX_MATCHES = 12;
+const SEARCH_DELAY_MS = 250;
+
 function formatDistance(meters: number): string {
   return meters < 1_000 ? `${meters} m` : `${(meters / 1_000).toFixed(1)} km`;
 }
 
 /**
- * Picks the real-world meeting place for a hand-made Notion. Reuses the
- * OpenStreetMap cache the map already fills — `places.ensureNearby` tops the
- * cache up for this area, `places.nearby` reads it back reactively — so the
- * RALLY flow and the map agree on what a place is.
+ * Picks the real-world meeting place for a hand-made Notion, from the same
+ * `places` rows the map draws, so the RALLY flow and the map agree on what a
+ * place is. `places.ensureNearby` only fetches outside the imported regions.
  *
- * The name filter runs on the client over the cached rows rather than as a
- * server query: the cache is already capped at a few hundred nearby rows, and
- * filtering locally keeps every keystroke off both Convex and Overpass.
+ * Typing filters the nearby rows at once, then adds city-wide name matches from
+ * the search index when typing pauses.
  */
 export function PlacePicker({
   location,
@@ -83,10 +85,21 @@ export function PlacePicker({
           lat: location.lat,
           lng: location.lng,
           radiusMeters: DEFAULT_PLACE_DISPLAY_RADIUS_METERS,
-          limit: 200,
+          limit: NEARBY_LIMIT,
         }
       : "skip",
   );
+
+  const [searchText, setSearchText] = useState("");
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSearchText(search.trim()), SEARCH_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+  const found = useQuery(
+    api.places.search,
+    location && searchText.length >= 2 ? { text: searchText, lat: location.lat, lng: location.lng } : "skip",
+  );
+  const searching = search.trim().length >= 2 && (found === undefined || searchText !== search.trim());
 
   const matches = useMemo(() => {
     const needle = search.trim().toLowerCase();
@@ -98,8 +111,12 @@ export function PlacePicker({
             (categoryById(p.category)?.label ?? "").includes(needle),
         )
       : rows;
-    return filtered.slice(0, 12);
-  }, [places, search]);
+    const shown = new Set(filtered.map((p) => p._id));
+    const farther = needle ? (found ?? []).filter((p) => !shown.has(p._id)) : [];
+    // Leave room for the city-wide matches when nearby ones could fill the list.
+    const nearbySlots = MAX_MATCHES - Math.min(farther.length, MAX_MATCHES / 2);
+    return [...filtered.slice(0, nearbySlots), ...farther].slice(0, MAX_MATCHES);
+  }, [places, search, found]);
 
   const mapPickButton = onTogglePicker ? (
     <button
@@ -149,7 +166,7 @@ export function PlacePicker({
         id="place-search"
         value={search}
         onChange={(event) => setSearch(event.target.value)}
-        placeholder="Search real places nearby"
+        placeholder="Search real places"
         className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
       />
 
@@ -164,7 +181,10 @@ export function PlacePicker({
         {location && places === undefined && (
           <p className="text-xs text-neutral-500">Loading places near you…</p>
         )}
-        {location && places !== undefined && matches.length === 0 && (
+        {location && places !== undefined && matches.length === 0 && searching && (
+          <p className="text-xs text-neutral-500">Searching…</p>
+        )}
+        {location && places !== undefined && matches.length === 0 && !searching && (
           <p className="text-xs text-neutral-500">
             No place matches that. Skip this and the Notion meets at your map pin.
           </p>

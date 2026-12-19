@@ -58,7 +58,7 @@ export default defineSchema({
     active: v.boolean(),
     isDemo: v.optional(v.boolean()),
   })
-    .index("by_active", ["active"])
+    .index("by_active_and_lat", ["active", "lat"])
     .index("by_user", ["userId"]),
 
   notions: defineTable({
@@ -138,18 +138,22 @@ export default defineSchema({
 
     demoKey: v.optional(v.string()),
   })
-    .index("by_state", ["state"])
+    .index("by_state_and_lat", ["state", "lat"])
+    .index("by_created_by_and_state", ["createdBy", "state"])
     .index("by_invite_code", ["inviteCode"])
     .index("by_join_key", ["joinKey"])
     .index("by_demo_key", ["demoKey"]),
 
-  // Real-world POIs pulled from OpenStreetMap (see lib/places.ts for the
-  // provider rationale). This is a cache of somebody else's data, not a
-  // source of truth: rows are upserted by sourceId and re-fetched after
-  // PLACE_CACHE_TTL_MS.
+  // Real-world places. Somebody else's data, not a source of truth. Two ways
+  // in: the monthly bulk import (convex/placesImport.ts, see
+  // DOCUMENTATION/places-data.md), and, outside the regions it covers, the
+  // older live Overpass fetch in convex/places.ts. Rows are never deleted,
+  // because notions, pins, trip steps and votes point at them; a place that
+  // goes away is marked `retired` and loses its tiles, so no map read sees it.
   places: defineTable({
-    source: v.literal("osm"),
-    // "node/12345" — OSM ids are only unique per element type.
+    source: v.union(v.literal("osm"), v.literal("overture")),
+    // OSM: "node/12345" (ids are only unique per element type). Overture: the
+    // place's stable GERS id.
     sourceId: v.string(),
     name: v.string(),
     category: v.string(),
@@ -158,13 +162,63 @@ export default defineSchema({
     address: v.optional(v.string()),
     website: v.optional(v.string()),
     openingHours: v.optional(v.string()),
+    phone: v.optional(v.string()),
     refreshedAt: v.number(),
+    // Licence of the source record, e.g. "ODbL-1.0". Needed for attribution.
+    license: v.optional(v.string()),
+    // lib/placeTiles.ts keys. Absent on a retired row.
+    tile12: v.optional(v.string()),
+    tile15: v.optional(v.string()),
+    // 0-100: which places a crowded view shows first.
+    rank: v.optional(v.number()),
+    // The fields below belong to the bulk import. `region` is a
+    // lib/placeRegions.ts id; `hash` fingerprints the imported values so an
+    // unchanged row is never rewritten; `missingRelease` is the first release
+    // the place was absent from (it retires on the second).
+    region: v.optional(v.string()),
+    release: v.optional(v.string()),
+    hash: v.optional(v.string()),
+    missingRelease: v.optional(v.string()),
+    status: v.optional(v.literal("retired")),
   })
     .index("by_source_and_source_id", ["source", "sourceId"])
-    // Latitude range scan + in-memory longitude/haversine filter, matching
-    // the bounding-box approach `statuses.nearby` uses.
-    .index("by_lat", ["lat"])
-    .index("by_category", ["category"]),
+    .index("by_tile12_and_rank", ["tile12", "rank"])
+    .index("by_tile15_and_rank", ["tile15", "rank"])
+    .searchIndex("search_name", { searchField: "name", filterFields: ["region"] }),
+
+  // Changes waiting to be merged by convex/placesImport.ts. The import script
+  // replaces this table's contents; the merge empties it again.
+  placesStaging: defineTable({
+    op: v.union(v.literal("upsert"), v.literal("missing"), v.literal("retire")),
+    // The row to update in place. Absent for a place we have not seen.
+    existingId: v.optional(v.id("places")),
+    // Set when op is "upsert".
+    place: v.optional(
+      v.object({
+        source: v.union(v.literal("osm"), v.literal("overture")),
+        sourceId: v.string(),
+        name: v.string(),
+        category: v.string(),
+        lat: v.number(),
+        lng: v.number(),
+        address: v.optional(v.string()),
+        website: v.optional(v.string()),
+        phone: v.optional(v.string()),
+        license: v.string(),
+        rank: v.number(),
+        hash: v.string(),
+      }),
+    ),
+  }),
+
+  // One row per region whose import has finished. Its presence is what turns
+  // off live Overpass fetching there.
+  placeRegions: defineTable({
+    region: v.string(),
+    release: v.string(),
+    placeCount: v.number(),
+    importedAt: v.number(),
+  }).index("by_region", ["region"]),
 
   // One row per region we have already asked the provider about, so a busy
   // map doesn't hammer the free Overpass endpoint.

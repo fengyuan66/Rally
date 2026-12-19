@@ -2,6 +2,7 @@ import { action } from "./_generated/server";
 import { v } from "convex/values";
 import { api, internal } from "./_generated/api";
 import { Id } from "./_generated/dataModel";
+import { haversineMeters } from "./geo";
 import { VENUES } from "./venues";
 import { MAX_OVERPASS_RADIUS_METERS } from "../lib/places";
 import { requireUserId } from "./identity";
@@ -56,9 +57,9 @@ export const buildNotion = action({
       .map((c) => `- id=${c.user!._id} name=${c.user!.name} mood=${c.status.mood} blurb=${c.user!.blurb || "(none)"}`)
       .join("\n");
 
-    // Real OSM places around the requester, mood-filtered. Filling the
-    // cache is best-effort: if Overpass is down or rate-limiting we still
-    // plan, just against whatever is cached (or the fixture venues).
+    // Real places around the requester, mood-filtered. Outside the imported
+    // regions this may have to ask Overpass, which is best-effort: if it is
+    // down we still plan, just against whatever is cached (or the fixtures).
     const placeRadius = Math.min(args.radiusMeters, MAX_OVERPASS_RADIUS_METERS);
     try {
       await ctx.runAction(api.places.ensureNearby, {
@@ -70,13 +71,16 @@ export const buildNotion = action({
       console.warn("Place refresh failed, planning from cache:", error);
     }
 
-    const places = await ctx.runQuery(api.places.nearby, {
+    const closest = await ctx.runQuery(api.places.nearby, {
       lat: args.lat,
       lng: args.lng,
       radiusMeters: placeRadius,
       mood: args.mood,
-      limit: 15,
+      limit: 60,
     });
+    // Downtown, the closest few are whatever shares the block. Offer the most
+    // notable of a wider set instead.
+    const places = [...closest].sort((a, b) => (b.rank ?? 0) - (a.rank ?? 0)).slice(0, 20);
 
     const venueLines = (
       places.length > 0
@@ -153,10 +157,15 @@ Reply with ONLY a JSON object, no other text, matching exactly this shape:
     }
 
     // Same distrust as the ids below: the model is allowed to pick a place,
-    // not to invent its coordinates. Snap back to the real ones by name.
-    const chosen = places.find(
-      (p) => p.name.toLowerCase() === plan.placeName!.toLowerCase(),
-    );
+    // not to invent its coordinates. Snap back to the real ones by name; when
+    // a chain was offered twice, its coordinates say which branch was meant.
+    const { lat: planLat, lng: planLng } = plan as { lat: number; lng: number };
+    const chosen = places
+      .filter((p) => p.name.toLowerCase() === plan.placeName!.toLowerCase())
+      .sort(
+        (a, b) =>
+          haversineMeters(planLat, planLng, a.lat, a.lng) - haversineMeters(planLat, planLng, b.lat, b.lng),
+      )[0];
     if (chosen) {
       plan.lat = chosen.lat;
       plan.lng = chosen.lng;
