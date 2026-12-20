@@ -1,14 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useAction, useQuery } from "convex/react";
+import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
-import {
-  DEFAULT_PLACE_DISPLAY_RADIUS_METERS,
-  PLACE_TILE_RADIUS_METERS,
-  categoryById,
-} from "@/lib/places";
+import { DEFAULT_PLACE_DISPLAY_RADIUS_METERS, categoryById } from "@/lib/places";
 
 export interface PickedPlace {
   placeId: Id<"places"> | null;
@@ -43,7 +39,7 @@ function formatDistance(meters: number): string {
 /**
  * Picks the real-world meeting place for a hand-made Notion, from the same
  * `places` rows the map draws, so the RALLY flow and the map agree on what a
- * place is. `places.ensureNearby` only fetches outside the imported regions.
+ * place is.
  *
  * Typing filters the nearby rows at once, then adds city-wide name matches from
  * the search index when typing pauses.
@@ -56,27 +52,6 @@ export function PlacePicker({
   onTogglePicker,
 }: PlacePickerProps) {
   const [search, setSearch] = useState("");
-  const ensureNearby = useAction(api.places.ensureNearby);
-
-  // One top-up per location, matching how the map primes its own tiles.
-  useEffect(() => {
-    if (!location) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        await ensureNearby({
-          lat: location.lat,
-          lng: location.lng,
-          radiusMeters: PLACE_TILE_RADIUS_METERS,
-        });
-      } catch (error) {
-        if (!cancelled) console.warn("Could not refresh nearby places:", error);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [location, ensureNearby]);
 
   const places = useQuery(
     api.places.nearby,
@@ -186,7 +161,9 @@ export function PlacePicker({
         )}
         {location && places !== undefined && matches.length === 0 && !searching && (
           <p className="text-xs text-neutral-500">
-            No place matches that. Skip this and the Notion meets at your map pin.
+            {places.length === 0
+              ? "Rally doesn't have places around here yet. Skip this and the Notion meets at your map pin."
+              : "No place matches that. Skip this and the Notion meets at your map pin."}
           </p>
         )}
         {matches.map((place) => {

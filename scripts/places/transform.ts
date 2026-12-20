@@ -1,7 +1,15 @@
 // Turns raw Overture rows into Rally places, and works out what changed against
 // a deployment. Pure functions only: no network, no files, no Convex.
 import { createHash } from "node:crypto";
-import { OSM_CLASSES, SKIPPED_SPORTS, SPORT_LABELS, UNNAMED_LABELS, categoryForOverture } from "./categories.ts";
+import {
+  CLOSED_NAME,
+  OSM_CLASSES,
+  SKIPPED_SPORTS,
+  SPORT_LABELS,
+  UNNAMED_LABELS,
+  UTILITY_PARK,
+  categoryForOverture,
+} from "./categories.ts";
 
 export const MIN_CONFIDENCE = 0.7;
 /** Abort when a region or a sizeable category shifts by more than this. */
@@ -17,10 +25,8 @@ const ADOPT_METERS = 200;
 const ADOPT_UNIQUE_METERS = 500;
 /** The same, for libraries, whose branch names differ between the sources. */
 const ADOPT_LIBRARY_METERS = 100;
-/** A name with this many food or drink branches in a region is a chain. */
-const CHAIN_BRANCHES = 4;
 const CHAIN_RANK_PENALTY = 15;
-const FOOD_CATEGORIES = new Set(["cafe", "restaurant", "fast_food", "bakery", "ice_cream", "bar"]);
+const CHAIN_CATEGORIES = new Set(["cafe", "restaurant", "fast_food", "bakery", "ice_cream", "bar", "sports"]);
 
 export interface OvertureRow {
   id: string;
@@ -150,11 +156,14 @@ function finish(place: Omit<Place, "hash">): Place {
   return { ...rounded, hash };
 }
 
-export function placesFromOverture(input: OvertureRow[]): { places: Place[]; closedIds: Set<string> } {
+export function placesFromOverture(
+  input: OvertureRow[],
+  chainBranches: number,
+): { places: Place[]; closedIds: Set<string> } {
   const closedIds = new Set<string>();
   const kept: { confidence: number; place: Omit<Place, "hash"> }[] = [];
   for (const row of input) {
-    if (row.status === "permanently_closed") {
+    if (row.status === "permanently_closed" || CLOSED_NAME.test(row.name.trim())) {
       closedIds.add(row.id);
       continue;
     }
@@ -200,12 +209,21 @@ export function placesFromOverture(input: OvertureRow[]): { places: Place[]; clo
 
   // Chains have the best-documented records, so on data quality alone the map
   // would fill up with them before any local place.
-  const food = unique.filter((place) => FOOD_CATEGORIES.has(place.category));
-  const branches = countBy(food, (place) => normalizeName(place.name));
-  const places = unique.map((place) => {
-    const isChain = FOOD_CATEGORIES.has(place.category) && branches.get(normalizeName(place.name))! >= CHAIN_BRANCHES;
-    return finish(isChain ? { ...place, rank: place.rank - CHAIN_RANK_PENALTY } : place);
-  });
+  const branches = countBy(
+    unique.filter((place) => CHAIN_CATEGORIES.has(place.category)),
+    (place) => normalizeName(place.name),
+  );
+  // "Subway" makes "Subway Langara College" a Subway too.
+  const isChain = ({ name, category }: { name: string; category: string }) => {
+    if (!CHAIN_CATEGORIES.has(category)) return false;
+    const words = name.trim().split(/\s+/);
+    return words.some(
+      (_, i) => (branches.get(normalizeName(words.slice(0, i + 1).join(" "))) ?? 0) >= chainBranches,
+    );
+  };
+  const places = unique.map((place) =>
+    finish(isChain(place) ? { ...place, rank: place.rank - CHAIN_RANK_PENALTY } : place),
+  );
   return { places, closedIds };
 }
 
@@ -253,7 +271,8 @@ export function placesFromOsm(input: OsmRow[]): Place[] {
     );
   };
   const numericId = (row: OsmRow) => Number(/\d+/.exec(row.record_id)?.[0] ?? 0);
-  const byId = [...input].sort((a, b) => numericId(a) - numericId(b));
+  const wanted = input.filter((row) => !(row.class === "park" && row.name && UTILITY_PARK.test(row.name.trim())));
+  const byId = wanted.sort((a, b) => numericId(a) - numericId(b));
 
   // Named: one large park is often mapped as several shapes with one name, so
   // keep the biggest.
@@ -304,7 +323,7 @@ export function placesFromOsm(input: OsmRow[]): Place[] {
 }
 
 /**
- * Pairs rows from the old Overpass cache with the Overture place they really
+ * Pairs rows from the retired live fetch with the Overture place they really
  * are, so a row keeps its _id and every Notion pointing at it still works.
  * Returns Overture id -> old row id.
  */
@@ -379,7 +398,8 @@ export function comparePlaces(
 /** Problems that suggest the source changed shape rather than the city did. */
 export function suspiciousShifts(existing: ExistingPlace[], incoming: Place[]): string[] {
   if (incoming.length === 0) return ["The release produced no places."];
-  const before = existing.filter((row) => row.region);
+  // What the last release held: places already missing then do not count.
+  const before = existing.filter((row) => row.region && !row.missingRelease);
   if (before.length === 0) return [];
   const problems: string[] = [];
   const check = (label: string, was: number, now: number) => {

@@ -2,209 +2,247 @@
  * Bulk places import (DOCUMENTATION/places-data.md section 4).
  *
  *   npm run places:import -- --region victoria --dry-run
- *   npm run places:import -- --region victoria
+ *   npm run places:import -- --region all
  *
  * Reads one Overture Maps release for a region, maps it to Rally's categories,
  * compares it with what the deployment holds, and uploads only the differences.
- * Writes to whichever deployment the Convex CLI is configured for.
+ * Safe to run again after any failure. Exits with an error if a region fails.
  *
- *   --region <id>     a lib/placeRegions.ts id (required)
- *   --release <id>    an Overture release; default is the latest
- *   --dry-run         write the result to .places/ and change nothing
- *   --force           upload even if the counts look wrong
- *   --prod            target the production deployment
+ *   --region <id>       a lib/placeRegions.ts id, or "all" for one after another
+ *   --release <id>      an Overture release; default is the latest
+ *   --rollback <id>     reload the saved snapshot of an earlier release instead
+ *   --dry-run           write the result to .places/ and change nothing
+ *   --force             upload even if the counts look wrong
+ *   --prod              target the production deployment
+ *
+ * It writes to the deployment the Convex CLI is configured for. If
+ * CONVEX_DEPLOY_KEY is set, the key alone decides that: see checkTarget.
  */
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { DuckDBInstance, type DuckDBConnection } from "@duckdb/node-api";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { PLACE_REGIONS, inBounds, type PlaceRegion } from "../../lib/placeRegions.ts";
-import { tileKeysInRange, tileRange } from "../../lib/placeTiles.ts";
-import { IGNORED_NAMES, OSM_CLASSES, OVERTURE_ROOTS } from "./categories.ts";
+import { tileKey, tileRange } from "../../lib/placeTiles.ts";
+import { extractRegion, latestRelease, type Extract } from "./overture.ts";
 import {
   MAX_SHIFT,
-  MIN_CONFIDENCE,
   comparePlaces,
   countBy,
-  placesFromOsm,
-  placesFromOverture,
   suspiciousShifts,
   type ExistingPlace,
-  type OsmRow,
-  type OvertureRow,
+  type Place,
 } from "./transform.ts";
 
-const STAC_CATALOG = "https://stac.overturemaps.org/catalog.json";
 const OUTPUT_DIR = ".places";
 const CONVEX_CLI = join("node_modules", "convex", "bin", "main.js");
-const TILES_PER_READ = 6;
 
-// ---------------------------------------------------------------- Overture
-
-async function latestRelease(): Promise<string> {
-  const response = await fetch(STAC_CATALOG);
-  if (!response.ok) throw new Error(`Could not read the Overture catalogue (${response.status}).`);
-  const catalog = (await response.json()) as { latest?: unknown };
-  if (typeof catalog.latest !== "string") throw new Error("The Overture catalogue names no latest release.");
-  return catalog.latest;
+interface Options {
+  release: string;
+  rollback: boolean;
+  dryRun: boolean;
+  force: boolean;
+  prod: boolean;
 }
 
-async function rows<T>(db: DuckDBConnection, sql: string): Promise<T[]> {
-  const reader = await db.runAndReadAll(sql);
-  return reader.getRowObjectsJson() as T[];
-}
-
-const sqlList = (values: string[]) => values.map((value) => `'${value}'`).join(", ");
-
-function inRegion({ bounds }: PlaceRegion) {
-  return (
-    `bbox.xmin >= ${bounds.west} and bbox.xmin < ${bounds.east} ` +
-    `and bbox.ymin >= ${bounds.south} and bbox.ymin < ${bounds.north}`
-  );
-}
-
-function releaseFiles(release: string, theme: string, type: string) {
-  return `read_parquet('s3://overturemaps-us-west-2/release/${release}/theme=${theme}/type=${type}/*')`;
-}
-
-async function readOverture(db: DuckDBConnection, region: PlaceRegion, release: string) {
-  // Overture lists itself among the sources; only the real providers count.
-  const providers = "list_filter(sources, lambda s: not s.dataset ilike 'overture%')";
-  return await rows<OvertureRow>(
-    db,
-    `select id, names.primary as name, st_y(geometry) as lat, st_x(geometry) as lng, confidence,
-            operating_status as status, taxonomy.hierarchy as hierarchy,
-            list_filter(websites, lambda w: w ilike 'http%')[1] as website,
-            phones[1] as phone,
-            coalesce(len(socials), 0)::int as socials,
-            addresses[1].freeform as street, addresses[1].locality as locality,
-            list_distinct(list_transform(${providers}, lambda s: s.dataset)) as sources,
-            ${providers}[1].license as license
-     from ${releaseFiles(release, "places", "place")}
-     where ${inRegion(region)}
-       and names.primary is not null
-       and confidence >= ${MIN_CONFIDENCE}
-       and taxonomy.hierarchy[1] in (${sqlList(OVERTURE_ROOTS)})
-       and coalesce(addresses[1].country, '${region.country}') = '${region.country}'`,
-  );
-}
-
-async function readOsm(db: DuckDBConnection, region: PlaceRegion, release: string) {
-  const parts = ["land_use", "infrastructure", "land"].map(
-    (type) => `select sources[1].record_id as record_id, class,
-                      case when class not in (${sqlList(IGNORED_NAMES)}) then names.primary end as name,
-                      source_tags['sport'] as sport, source_tags['access'] as access, geometry
-               from ${releaseFiles(release, "base", type)}
-               where ${inRegion(region)} and class in (${sqlList(Object.keys(OSM_CLASSES))})`,
-  );
-  await db.run(`create or replace temp table osm as ${parts.join(" union all ")}`);
-  // An unnamed court is named after the park around it, so find that here,
-  // where the shapes are. The smallest enclosing park is the most specific.
-  return await rows<OsmRow>(
-    db,
-    `with parks as (
-       select name, geometry, st_area(geometry) as area from osm
-       where class in ('park', 'nature_reserve') and name is not null
-         and st_geometrytype(geometry)::varchar in ('POLYGON', 'MULTIPOLYGON')
-     ), points as (
-       select *, st_centroid(geometry) as center from osm
-       where coalesce(access, '') not in ('private', 'no', 'customers')
-     )
-     select p.record_id, any_value(p.class) as class, any_value(p.name) as name, any_value(p.sport) as sport,
-            any_value(st_y(p.center)) as lat, any_value(st_x(p.center)) as lng,
-            -- Square degrees to hectares; only used to rank parks by size.
-            any_value(st_area(p.geometry) * 1239200 * cos(radians(st_y(p.center)))) as hectares,
-            arg_min(k.name, k.area) as park
-     from points p
-     left join parks k on p.name is null and st_contains(k.geometry, p.center)
-     group by p.record_id`,
-  );
-}
+const toJsonLines = (items: unknown[]) => items.map((item) => JSON.stringify(item) + "\n").join("");
 
 // ---------------------------------------------------------------- Convex
 
+/**
+ * With a deploy key in the environment the Convex CLI ignores --prod and writes
+ * wherever the key points. Refuse unless the key and the flag agree, so a
+ * production key can never be used by accident.
+ */
+function checkTarget(prod: boolean) {
+  const key = process.env.CONVEX_DEPLOY_KEY || process.env.CONVEX_DEPLOYMENT_TOKEN;
+  if (!key) return;
+  const type = key.split(":")[0];
+  if (type !== (prod ? "prod" : "dev")) {
+    throw new Error(
+      prod
+        ? "--prod was given, but the deploy key in the environment is not a production key."
+        : "The deploy key in the environment is not for a dev deployment. Add --prod if you mean production.",
+    );
+  }
+}
+
 /** Runs the Convex CLI without a shell, so JSON arguments need no quoting. */
 function convex(args: string[], prod: boolean): string {
-  return execFileSync(process.execPath, [CONVEX_CLI, ...args, ...(prod ? ["--prod"] : [])], {
-    encoding: "utf8",
-    maxBuffer: 256 * 1024 * 1024,
-    stdio: ["ignore", "pipe", "inherit"],
-  });
+  try {
+    return execFileSync(process.execPath, [CONVEX_CLI, ...args, ...(prod ? ["--prod"] : [])], {
+      encoding: "utf8",
+      maxBuffer: 256 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+  } catch {
+    // The CLI has already printed why.
+    throw new Error(`convex ${args[0]} ${args[0] === "run" ? args[1] : ""} failed.`);
+  }
+}
+
+function run<T>(name: string, args: Record<string, unknown>, prod: boolean): T {
+  const output = convex(["run", `placesImport:${name}`, JSON.stringify(args)], prod).trim();
+  return (output ? JSON.parse(output) : null) as T;
 }
 
 function readExisting(region: PlaceRegion, prod: boolean): ExistingPlace[] {
-  const tiles = tileKeysInRange(tileRange(region.bounds, 12));
+  const { minX, maxX, minY, maxY } = tileRange(region.bounds, 12);
+  // Keys are compared as text, so "999" would sort after "1000". Those rows are
+  // beyond 68 degrees north or south.
+  if (String(minY).length !== String(maxY).length) throw new Error(`${region.id} is too close to a pole.`);
   const found: ExistingPlace[] = [];
-  for (let i = 0; i < tiles.length; i += TILES_PER_READ) {
-    const args = JSON.stringify({ tiles: tiles.slice(i, i + TILES_PER_READ) });
-    found.push(...(JSON.parse(convex(["run", "placesImport:existingInTiles", args], prod)) as ExistingPlace[]));
+  for (let x = minX; x <= maxX; x++) {
+    let cursor: string | null = null;
+    do {
+      const page: { rows: ExistingPlace[]; cursor: string | null } = run(
+        "existingPage",
+        { first: tileKey(x, minY), last: tileKey(x, maxY), cursor },
+        prod,
+      );
+      found.push(...page.rows);
+      cursor = page.cursor;
+    } while (cursor !== null);
   }
   return found.filter((row) => inBounds(region.bounds, row.lat, row.lng));
+}
+
+async function readSnapshot(region: PlaceRegion, release: string, prod: boolean): Promise<Extract> {
+  const saved = run<{ release: string; url: string | null }[]>("snapshots", { region: region.id }, prod);
+  const url = saved.find((snapshot) => snapshot.release === release)?.url;
+  if (!url) {
+    throw new Error(`No snapshot of ${release}. Available: ${saved.map((s) => s.release).join(", ") || "none"}`);
+  }
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Could not download the snapshot (${response.status}).`);
+  const lines = gunzipSync(Buffer.from(await response.arrayBuffer())).toString("utf8").trimEnd().split("\n");
+  return { places: lines.map((line) => JSON.parse(line) as Place), closedIds: new Set() };
+}
+
+async function saveSnapshot(region: PlaceRegion, release: string, places: Place[], prod: boolean) {
+  const response = await fetch(run<string>("snapshotUploadUrl", {}, prod), {
+    method: "POST",
+    headers: { "Content-Type": "application/gzip" },
+    body: gzipSync(toJsonLines(places)),
+  });
+  if (!response.ok) throw new Error(`The import finished, but saving its snapshot failed (${response.status}).`);
+  const { storageId } = (await response.json()) as { storageId: string };
+  run("saveSnapshot", { region: region.id, release, storageId, placeCount: places.length }, prod);
+}
+
+// ---------------------------------------------------------------- one region
+
+async function importRegion(region: PlaceRegion, { release, rollback, dryRun, force, prod }: Options) {
+  const source = rollback ? "snapshot of Overture" : "Overture";
+  console.log(`\n${region.label}, ${source} ${release}${dryRun ? " (dry run)" : ""}`);
+  const { places, closedIds } = await (rollback
+    ? readSnapshot(region, release, prod)
+    : extractRegion(region, release));
+  const sources = countBy(places, (place) => place.source);
+  console.log(
+    `Read ${places.length} places: ${sources.get("overture") ?? 0} Overture, ${sources.get("osm") ?? 0} OpenStreetMap`,
+  );
+  const categories = [...countBy(places, (place) => place.category)].sort((a, b) => b[1] - a[1]);
+  console.log(`  ${categories.map(([category, count]) => `${category} ${count}`).join(", ")}`);
+
+  // Before reading what is there, so nothing can change it underneath us.
+  const importId = randomUUID().slice(0, 8);
+  if (!dryRun) run("begin", { importId, region: region.id, release }, prod);
+  try {
+    const existing = readExisting(region, prod);
+    const { changes, unchanged, adopted } = comparePlaces(existing, places, closedIds, release);
+    const ops = countBy(changes, (change) => change.op);
+    console.log(
+      `Against ${existing.length} existing: ${unchanged} unchanged, ${ops.get("upsert") ?? 0} to write ` +
+        `(${adopted} take over an old row), ${ops.get("missing") ?? 0} newly missing, ${ops.get("retire") ?? 0} to retire`,
+    );
+
+    const directory = join(OUTPUT_DIR, region.id, release);
+    const changesFile = join(directory, "changes.jsonl");
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(join(directory, "places.jsonl"), toJsonLines(places));
+    writeFileSync(changesFile, toJsonLines(changes.map((change) => ({ importId, ...change }))));
+
+    // Half of a first import is not something to measure against, or a rerun
+    // after a crash would look like a sudden jump.
+    const covered = run<boolean>("isCovered", { region: region.id }, prod);
+    const problems = suspiciousShifts(covered ? existing : [], places);
+    if (problems.length > 0) {
+      console.error(`Counts look wrong (limit ${MAX_SHIFT * 100}%):\n  ${problems.join("\n  ")}`);
+      if (!force && !dryRun) {
+        throw new Error("Nothing was uploaded. Find out why, then rerun with --force if the release is right.");
+      }
+    }
+    if (dryRun) {
+      console.log(`Dry run: nothing uploaded. See ${directory}`);
+      return;
+    }
+
+    if (changes.length > 0) {
+      convex(["import", "--table", "placesStaging", "--replace", "--yes", "--format", "jsonLines", changesFile], prod);
+    }
+    const merged = run("merge", { importId, changeCount: changes.length, placeCount: places.length }, prod);
+    console.log(`Merged: ${JSON.stringify(merged)}`);
+  } catch (error) {
+    // Also stops a merge that is still running on the server.
+    if (!dryRun) {
+      try {
+        run("abandon", { importId }, prod);
+      } catch {
+        console.error("Could not release the import lock. It expires on its own in 15 minutes.");
+      }
+    }
+    throw error;
+  }
+  if (!rollback) await saveSnapshot(region, release, places, prod);
 }
 
 // ---------------------------------------------------------------- main
 
 async function main() {
-  const { values: options } = parseArgs({
+  const { values } = parseArgs({
     options: {
       region: { type: "string" },
       release: { type: "string" },
+      rollback: { type: "string" },
       "dry-run": { type: "boolean", default: false },
       force: { type: "boolean", default: false },
       prod: { type: "boolean", default: false },
     },
   });
-  const region = PLACE_REGIONS.find((candidate) => candidate.id === options.region);
-  if (!region) throw new Error(`--region must be one of: ${PLACE_REGIONS.map((r) => r.id).join(", ")}`);
-  const release = options.release ?? (await latestRelease());
+  const regions = PLACE_REGIONS.filter(({ id }) => values.region === "all" || values.region === id);
+  if (regions.length === 0) {
+    throw new Error(`--region must be one of: all, ${PLACE_REGIONS.map(({ id }) => id).join(", ")}`);
+  }
+  if (values.release && values.rollback) throw new Error("Use --release or --rollback, not both.");
+  checkTarget(values.prod);
+  const release = values.rollback ?? values.release ?? (await latestRelease());
   // It goes into a file path and into SQL, so hold it to the shape Overture uses.
   if (!/^\d{4}-\d{2}-\d{2}\.\d+$/.test(release)) throw new Error(`Not an Overture release: ${release}`);
-  console.log(`${region.label}, Overture ${release}${options["dry-run"] ? " (dry run)" : ""}`);
 
-  const db = await (await DuckDBInstance.create()).connect();
-  await db.run("install httpfs; load httpfs; install spatial; load spatial; set s3_region = 'us-west-2';");
-  const overture = placesFromOverture(await readOverture(db, region, release));
-  const osm = placesFromOsm(await readOsm(db, region, release));
-  const incoming = [...overture.places, ...osm].filter((place) => inBounds(region.bounds, place.lat, place.lng));
-  console.log(`Extracted ${incoming.length} places: ${overture.places.length} Overture, ${osm.length} OpenStreetMap`);
-  const categories = [...countBy(incoming, (place) => place.category)].sort((a, b) => b[1] - a[1]);
-  console.log(`  ${categories.map(([category, count]) => `${category} ${count}`).join(", ")}`);
-
-  const existing = readExisting(region, options.prod);
-  const { changes, unchanged, adopted } = comparePlaces(existing, incoming, overture.closedIds, release);
-  const ops = countBy(changes, (change) => change.op);
-  console.log(
-    `Against ${existing.length} existing: ${unchanged} unchanged, ${ops.get("upsert") ?? 0} to write ` +
-      `(${adopted} take over an old row), ${ops.get("missing") ?? 0} newly missing, ${ops.get("retire") ?? 0} to retire`,
-  );
-
-  const directory = join(OUTPUT_DIR, region.id, release);
-  const changesFile = join(directory, "changes.jsonl");
-  const toJsonLines = (items: unknown[]) => items.map((item) => JSON.stringify(item) + "\n").join("");
-  mkdirSync(directory, { recursive: true });
-  writeFileSync(join(directory, "places.jsonl"), toJsonLines(incoming));
-  writeFileSync(changesFile, toJsonLines(changes));
-
-  const problems = suspiciousShifts(existing, incoming);
-  if (problems.length > 0) {
-    console.error(`Counts look wrong (limit ${MAX_SHIFT * 100}%):\n  ${problems.join("\n  ")}`);
-    if (!options.force && !options["dry-run"]) {
-      throw new Error("Nothing was uploaded. Check the release, then rerun with --force if it is right.");
+  const failed: string[] = [];
+  for (const region of regions) {
+    try {
+      await importRegion(region, {
+        release,
+        rollback: values.rollback !== undefined,
+        dryRun: values["dry-run"],
+        force: values.force,
+        prod: values.prod,
+      });
+    } catch (error) {
+      console.error(`${region.label} failed: ${error instanceof Error ? error.message : String(error)}`);
+      failed.push(region.id);
     }
   }
-  if (options["dry-run"]) {
-    console.log(`Dry run: nothing uploaded. See ${directory}`);
-    return;
-  }
-
-  if (changes.length > 0) {
-    const load = ["import", "--table", "placesStaging", "--replace", "--yes", "--format", "jsonLines", changesFile];
-    convex(load, options.prod);
-  }
-  const args = JSON.stringify({ region: region.id, release, placeCount: incoming.length });
-  const merged = convex(["run", "placesImport:merge", args], options.prod);
-  console.log(`Merged: ${merged.trim().replace(/\s+/g, " ")}`);
+  if (failed.length > 0) throw new Error(`Failed: ${failed.join(", ")}`);
 }
 
-await main();
+try {
+  await main();
+} catch (error) {
+  console.error(error instanceof Error ? error.message : error);
+  process.exitCode = 1;
+}

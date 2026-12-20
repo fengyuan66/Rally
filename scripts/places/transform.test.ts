@@ -1,0 +1,139 @@
+// Run with: npm run places:test
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  comparePlaces,
+  placesFromOsm,
+  placesFromOverture,
+  suspiciousShifts,
+  type ExistingPlace,
+  type OsmRow,
+  type OvertureRow,
+  type Place,
+} from "./transform.ts";
+
+const NOV = "2026-11-18.0";
+const DEC = "2026-12-16.0";
+const JAN = "2027-01-20.0";
+const none = new Set<string>();
+
+function overtureRow(id: string, name: string, over: Partial<OvertureRow> = {}): OvertureRow {
+  return {
+    id,
+    name,
+    lat: 49.28,
+    lng: -123.12,
+    confidence: 0.95,
+    status: "open",
+    hierarchy: ["food_and_drink", "casual_eatery", "cafe"],
+    website: null,
+    phone: null,
+    socials: 0,
+    street: "1 Main St",
+    locality: "Vancouver",
+    sources: ["meta"],
+    license: null,
+    ...over,
+  };
+}
+
+function osmRow(id: string, over: Partial<OsmRow> = {}): OsmRow {
+  return { record_id: id, class: "park", name: null, sport: null, lat: 49.28, lng: -123.12, hectares: 2, park: null, ...over };
+}
+
+/** The rows a deployment would hold after importing these places. */
+function stored(places: Place[], over: Partial<ExistingPlace> = {}): ExistingPlace[] {
+  return places.map((place) => ({ ...place, _id: `row-${place.sourceId}`, region: "test", ...over }));
+}
+
+const cafes = (...names: string[]) =>
+  placesFromOverture(names.map((name, i) => overtureRow(name, name, { lat: 49.2 + i * 0.01 })), 10).places;
+
+test("the same release again changes nothing", () => {
+  const places = cafes("A", "B");
+  const result = comparePlaces(stored(places), places, none, DEC);
+  assert.deepEqual([result.changes, result.unchanged], [[], 2]);
+});
+
+test("a new release uploads only what differs, and updates rows in place", () => {
+  const before = stored(cafes("A", "B"));
+  const [a, b, c] = cafes("A", "B", "C");
+  const moved = { ...b, hash: "different" };
+  const { changes, unchanged } = comparePlaces(before, [a, moved, c], none, DEC);
+  assert.equal(unchanged, 1);
+  assert.deepEqual(changes, [
+    { op: "upsert", existingId: "row-B", place: moved },
+    { op: "upsert", existingId: undefined, place: c },
+  ]);
+});
+
+test("a place is marked on its first absence and retired on the second", () => {
+  const places = cafes("A");
+  const gone = (rows: ExistingPlace[], release: string) => comparePlaces(rows, [], none, release).changes;
+  assert.deepEqual(gone(stored(places), DEC), [{ op: "missing", existingId: "row-A" }]);
+  const marked = stored(places, { missingRelease: DEC });
+  assert.deepEqual(gone(marked, DEC), [], "rerunning one release is not a second absence");
+  assert.deepEqual(gone(marked, JAN), [{ op: "retire", existingId: "row-A" }]);
+  // Back again: written, which clears the mark.
+  assert.equal(comparePlaces(marked, places, none, JAN).changes[0].op, "upsert");
+});
+
+test("a place marked permanently closed is retired at once", () => {
+  const rows = [overtureRow("A", "A", { status: "permanently_closed" }), overtureRow("B", "Subway - Closed")];
+  const { places, closedIds } = placesFromOverture(rows, 10);
+  assert.deepEqual(places, []);
+  const { changes } = comparePlaces(stored(cafes("A")), places, closedIds, DEC);
+  assert.deepEqual(changes, [{ op: "retire", existingId: "row-A" }]);
+  assert.ok(closedIds.has("B"));
+});
+
+test("an old cached row becomes the imported place and keeps its id", () => {
+  const places = cafes("Breka Bakery & Cafe");
+  const old: ExistingPlace[] = [
+    { _id: "old", source: "osm", sourceId: "node/1", name: "Breka Bakery and Café", category: "cafe", lat: 49.2003, lng: -123.12 },
+    { _id: "stale", source: "osm", sourceId: "node/2", name: "Long Gone Diner", category: "cafe", lat: 49.2, lng: -123.12 },
+  ];
+  const { changes, adopted } = comparePlaces(old, places, none, NOV);
+  assert.equal(adopted, 1);
+  assert.deepEqual(changes, [
+    { op: "upsert", existingId: "old", place: places[0] },
+    { op: "retire", existingId: "stale" },
+  ]);
+});
+
+test("a chain ranks below a local place, including its renamed branches", () => {
+  const at = (i: number) => ({ lat: 49.2 + i * 0.01 });
+  const rows = [
+    ...[0, 1, 2, 3].map((i) => overtureRow(`s${i}`, "Subway", at(i))),
+    overtureRow("s4", "Subway Langara College", at(4)),
+    overtureRow("local", "Subwayfarer Cafe", at(5)),
+  ];
+  const rank = (branches: number) =>
+    Object.fromEntries(placesFromOverture(rows, branches).places.map((p) => [p.sourceId, p.rank]));
+  const strict = rank(4);
+  assert.ok(strict.s0 < strict.local);
+  assert.equal(strict.s4, strict.s0);
+  // The same four branches are nothing special in a bigger city.
+  assert.equal(rank(10).s0, strict.local);
+});
+
+test("drainage land is not a park, and courts are named after theirs", () => {
+  const rows = [
+    osmRow("w1@1", { name: "44B - Detention Pond" }),
+    osmRow("w2@1", { name: "Eagle Mountain Hydro right of way" }),
+    osmRow("w3@1", { name: "Latimer Pond Park" }),
+    osmRow("w4@1", { class: "pitch", sport: "tennis", park: "Queen's Park" }),
+  ];
+  assert.deepEqual(placesFromOsm(rows).map((p) => p.name).sort(), ["Latimer Pond Park", "Tennis court, Queen's Park"]);
+});
+
+test("a jump of more than 15% is reported, measured against the last release", () => {
+  const places = (count: number) => cafes(...Array.from({ length: count }, (_, i) => `Cafe ${i}`));
+  const before = stored(places(200));
+  assert.deepEqual(suspiciousShifts(before, places(220)), []);
+  assert.equal(suspiciousShifts(before, places(240)).length, 2); // the total, and cafes
+  assert.equal(suspiciousShifts([], places(0)).length, 1);
+  // Places already missing from the last release are not counted as lost twice.
+  const marked = before.map((row, i) => (i < 25 ? { ...row, missingRelease: NOV } : row));
+  assert.deepEqual(suspiciousShifts(marked, places(172)), []);
+});

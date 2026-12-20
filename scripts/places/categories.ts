@@ -116,6 +116,12 @@ export const OSM_CLASSES: Record<string, string> = {
   drinking_water: "drinking_water",
 };
 
+/** Cities map drainage land and utility strips as named parks. Nobody meets there. */
+export const UTILITY_PARK = /(gree[nm]belts?|detention pond|utility row|right[ -]of[ -]way)$/i;
+
+/** Some records say so in the name instead of in their status ("Subway - Closed"). */
+export const CLOSED_NAME = /[-(]\s*(now |permanently )?closed\)?$/i;
+
 /** Classes whose mapped names are noise ("Storehouse"), so we label them. */
 export const IGNORED_NAMES = ["toilets", "drinking_water"];
 

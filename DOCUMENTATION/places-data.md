@@ -1,18 +1,30 @@
 # Places data: sources, import, refresh, expansion
 
-**Status: phase 1 is built and Victoria is imported on the dev deployment**
-(2026-12-19). Production and every other city are not. The rest of this document
-is still a plan. Sub-document of [plan.md](plan.md) and [map.md](map.md).
+**Status (2026-12-19): phases 1 and 2 are built, on the dev deployment only.**
+Greater Victoria (5,545 places) and Metro Vancouver (30,202) are imported, and
+live Overpass lookups are gone. Production has no places at all. The monthly job
+is written but has never run: it needs a secret, and to be on `master`
+(section 5). Phases 3 to 5 are still a plan. Sub-document of [plan.md](plan.md)
+and [map.md](map.md).
 
 ### Running the import
 
 ```
-npm run places:import -- --region victoria --dry-run   # writes .places/, changes nothing
-npm run places:import -- --region victoria             # about a minute
+npm run places:import -- --region victoria --dry-run      # writes .places/, changes nothing
+npm run places:import -- --region all                     # every region, one after another
+npm run places:import -- --region victoria --rollback 2026-12-16.0
+npm run places:test
 ```
 
-It writes to whichever deployment the Convex CLI points at; `--prod` targets
-production. Running it twice is safe: the second run writes nothing.
+Metro Vancouver takes one to three minutes. The import writes to whichever
+deployment the Convex CLI points at; `--prod` targets production. If
+`CONVEX_DEPLOY_KEY` is set, Convex ignores `--prod` and the key alone picks the
+deployment, so the script refuses to start unless the two agree.
+
+**Running it again is always safe.** An unchanged release writes nothing, and an
+import that died is finished by rerunning it. It takes a lock, so a second import
+is refused while one is running. If a run is killed outright, its lock expires
+after 15 minutes. A region counts as covered only once every change is applied.
 
 **First time on a deployment**, after pushing the code, run
 `npx convex run placesImport:backfillTiles` before the import. Places cached
@@ -23,8 +35,11 @@ before this change have no map tile, so the map cannot see them until it runs.
 | Regions | [lib/placeRegions.ts](../lib/placeRegions.ts) |
 | Which source categories we keep, and as what | [scripts/places/categories.ts](../scripts/places/categories.ts) |
 | Cleaning, ranking, matching to existing rows | [scripts/places/transform.ts](../scripts/places/transform.ts) |
-| Download, compare, upload | [scripts/places/import.ts](../scripts/places/import.ts) |
-| Merge into `places` | [convex/placesImport.ts](../convex/placesImport.ts) |
+| Reading a release | [scripts/places/overture.ts](../scripts/places/overture.ts) |
+| Compare, check, upload, roll back | [scripts/places/import.ts](../scripts/places/import.ts) |
+| Tests for cleaning and comparing | [scripts/places/transform.test.ts](../scripts/places/transform.test.ts) |
+| Monthly job | [.github/workflows/places-import.yml](../.github/workflows/places-import.yml) |
+| Lock, merge into `places`, snapshots | [convex/placesImport.ts](../convex/placesImport.ts) |
 | Map, picker and AI reads | [convex/places.ts](../convex/places.ts) |
 
 ### What phase 1 taught us
@@ -43,6 +58,36 @@ before this change have no map tile, so the map cannot see them until it runs.
 - **Opening hours are frozen.** 271 rows kept the hours from the old cache.
   Nothing refreshes them until phase 3.
 
+### What phase 2 taught us
+
+- **A second release works.** Metro Vancouver was imported from Overture
+  2026-11-18.0, then 2026-12-16.0. Of 30,202 places, 20,693 were unchanged and
+  not uploaded. 9,509 were written (6,244 new, 3,265 changed) and 583 were marked
+  missing. None retired, because that takes two absences. Replaying October to
+  December for Victoria, without a deployment, retired 29 of the 49 places that
+  November had dropped; the other 20 came back.
+- **The 15% check tripped, for a real reason.** December has 23% more places in
+  Metro Vancouver and 48% more restaurants, because Overture took in far more
+  Foursquare-only records (food and drink: 2,074 to 5,884). Every one carries the
+  same confidence, 0.77, so our 0.7 cut-off lets them all in. We checked, then
+  used `--force`. Victoria's import was from the same release, so it has them too.
+- **Those records are weak.** Where OpenStreetMap is well mapped, it also has
+  13-17% of the recently updated Foursquare-only places, 4% of those not updated
+  for a year, and 58% of places scored 0.9 or more. OpenStreetMap misses plenty of
+  open places, so read this as a comparison, not an accuracy score. They rank low,
+  but some are probably closed. See the open decisions in section 8.
+- **880 of 1,127 old Vancouver rows were kept**, with their ids. 247 were retired:
+  about 180 food and drink places, 49 sports spots (mostly numbered fields and
+  shooting ranges) and a few others.
+- **What counts as a chain depends on the city.** Four branches suits Victoria,
+  but in Vancouver it demoted JJ Bean, Breka and Purebread. It is now a setting
+  per region (Vancouver uses 10), covers gyms, and recognises "Subway Langara
+  College" as a Subway.
+- **Cities map drainage land as parks** ("44B - Detention Pond"). Those are
+  dropped, and so are names ending in "- Closed".
+- **A few oddities remain**, all mislabelled at the source: a chiropractor filed
+  as a cinema, little free libraries, private career colleges as study spots.
+
 ## 1. Decision in short
 
 1. **Overture Maps is the backbone.** One free monthly release supplies both
@@ -50,8 +95,8 @@ before this change have no map tile, so the map cannot see them until it runs.
    courts, playgrounds, washrooms and viewpoints (`base` theme).
 2. **Government data improves specific things** Overture is weak on: liquor
    service hours, washroom hours, park amenities, schools, libraries.
-3. **Import in bulk, outside Convex, once a month.** Live Overpass calls go
-   away. Convex only receives rows that changed.
+3. **Import in bulk, outside Convex, once a month.** There are no live lookups.
+   Convex only receives rows that changed.
 4. **A new city is a config entry**, not new code. City portals are optional
    extras on top of a baseline that already works anywhere.
 
@@ -195,7 +240,8 @@ Overture release + government files
   -> compare with the last snapshot
   -> checks: stop if counts look wrong
   -> upload only changed rows to a Convex staging table
-  -> merge in batches of about 500
+  -> merge in batches of 300
+  -> save a snapshot
 ```
 
 - **Where it runs:** a scheduled GitHub Action, or by hand. Not in a Convex
@@ -216,7 +262,7 @@ Overture release + government files
 | `tile12` and `tile15` with a `rank`, each indexed together | Replaces the latitude scan. Zoomed out: top places per tile. Zoomed in: everything |
 | Search index on name, filtered by region | City-wide search |
 | `phone`, `status`, `release`, `missingRelease`, `hash`, `region` | Place card, closures, refresh |
-| Remove `by_lat` and `by_category` (done); `placeFetches` and `ensureNearby` (phase 2) | Overpass path retired, along with its missing sign-in check. It already does nothing inside an imported region |
+| Removed `by_lat`, `by_category`, `placeFetches` and `ensureNearby` | The live Overpass path, which anyone could call without signing in. Outside the imported regions the map keeps its old rows, gets no new ones, and says so when it is empty |
 
 `rank` starts from confidence, number of agreeing sources and contact details.
 Rally activity (Notions, check-ins) joins later.
@@ -224,6 +270,10 @@ Rally activity (Notions, check-ins) joins later.
 **Keep existing links.** `notions`, `mapFeatures`, trip steps and votes store
 `placeId`. Match the 2,704 existing rows to new ones and update them in place.
 Never delete a row that something references.
+
+**Limits that shape the code.** A Convex array holds 8,192 values, and one query
+reads at most 16 MiB or 32,000 documents. The script therefore reads a region
+back in pages of 4,000 rows, one column of map tiles at a time.
 
 ### Cost
 
@@ -234,6 +284,11 @@ Never delete a row that something references.
 | Convex storage | About 110 MB, at roughly 600 bytes a row with three indexes |
 | Convex free tier | [0.5 GB storage, 1 GB database I/O a month](https://www.convex.dev/pricing); then $0.22 per GB |
 | Map read | 30-115 KB sent per new view in Victoria, for 150-460 places |
+
+After phase 2 the dev deployment holds about 37,000 rows at roughly 475 bytes
+each, before indexes. Every import, dry runs included, reads its region back:
+about 15 MB for Metro Vancouver. A first import also writes every row and its
+indexes, so avoid repeating one.
 
 Convex counts each index as another copy of the table, so add indexes sparingly.
 If map traffic outgrows this, publish the dots as static map tiles (PMTiles) from
@@ -250,20 +305,47 @@ a CDN and keep Convex for search, place cards and live activity.
 | Transit | Monthly at first; TransLink posts weekly | Only once stops are shown |
 | Closures reported by users | Immediately | Rally-owned field; imports never overwrite it |
 
+### The monthly job
+
+[places-import.yml](../.github/workflows/places-import.yml) runs on the 25th,
+after Overture's third-Wednesday release, and can be started by hand from the
+Actions tab. It imports every region in turn. If one fails, it still does the
+rest, then fails the run.
+
+**Not active yet.** It needs:
+
+1. A repository secret named `CONVEX_DEPLOY_KEY`. **The key decides which
+   deployment is written to.** The workflow never passes `--prod`, so it accepts
+   only a dev key. Moving it to production means a production key *and* adding
+   `--prod` to the workflow, after deploying the code there.
+2. To be on `master`: GitHub runs schedules only from the default branch. In a
+   public repository it also switches them off after 60 days without activity.
+
+When the 15% check stops it, find out why, then start it by hand with `force`.
+
+**Rolling back.** After each import the script saves what it loaded (about 2 MB
+for Metro Vancouver) in Convex file storage, and keeps the newest three per
+region. `--rollback <release>` loads one again. They are not GitHub artifacts
+because the repository is public, so anyone with a GitHub account could download
+those. A rollback has been tested against unchanged data only.
+
+### Rules
+
 - **Expect churn.** In the latest release, in a box covering both regions, 18% of
   places changed, 19% were added and 2% were removed. Most is bookkeeping.
 - **Missing does not mean closed.** Overture says removal can just mean a dropped
   source or a merge. Hide a place only after it is absent from two releases in a
   row, or is marked permanently closed.
 - **Stop on surprises.** Abort if a region's total, or any major category, moves
-  more than 15%. Keep the previous snapshot so we can roll back.
-- **Do not skip months.** Overture deletes releases after about 60 days, so keep
-  our own snapshots.
+  more than 15%. The first import of a region has nothing to compare with, so
+  check its dry run by hand.
+- **Do not skip months.** Overture deletes releases after about 60 days. Ours are
+  the only copies after that.
 
 ## 6. Expansion
 
-A region is one config entry: name, bounding box, time zone and optional city
-add-ons.
+A region is one config entry: name, country, bounding box, and how many branches
+make a chain there. City add-ons come later.
 
 | Level | What it takes | Result |
 |---|---|---|
@@ -310,7 +392,7 @@ Events expire, so they need their own table and a daily job.
 | Phase | Work | Done when |
 |---|---|---|
 | **P1** ✅ dev | Import script, new schema, Victoria from Tier 1 Overture data | Map, picker and AI builder run on imported data; old `placeId` links work |
-| **P2** | Metro Vancouver, monthly job, checks, retire Overpass | A second release imports with only changed rows uploaded |
+| **P2** ✅ dev | Metro Vancouver, monthly job (written, not switched on), checks, Overpass retired | A second release imports with only changed rows uploaded |
 | **P3** | Liquor hours, OSM hours, Data sources page (city-wide search shipped in P1) | The AI builder avoids places known to be closed |
 | **P4** | Vancouver, Victoria, Saanich and Surrey extras; libraries | Each is a config entry plus a field map |
 | **P5** | Next regions; transit; events | A new city opens with a config change only |
@@ -318,5 +400,7 @@ Events expire, so they need their own table and a daily job.
 ### Open decisions
 
 - Is 0.7 the right confidence cut-off? Needs a hand check of about 100 places.
+  Start with the Foursquare-only ones: dropping those not updated for a year looks
+  safe, and dropping all of them would cost some real places.
 - Who reviews the ODbL reading before commercial launch?
 - Do we show transit stops at all, given TransLink's commercial terms?

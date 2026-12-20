@@ -1,7 +1,7 @@
-// Fallback venue fixtures for downtown Victoria, BC. Real place data now
-// comes from OpenStreetMap via convex/places.ts; this list is what
+// Fallback venue fixtures for downtown Victoria, BC. Real place data comes
+// from the bulk import (convex/placesImport.ts); this list is what
 // convex/seed.ts anchors its demo rows to, and what convex/ai.ts falls back
-// to when the places cache is empty (offline, or a brand-new deployment).
+// to nearby when nothing has been imported (a brand-new deployment).
 export const VENUES = [
   { name: "Inner Harbour", lat: 48.4247, lng: -123.3656 },
   { name: "Market Square", lat: 48.4296, lng: -123.3677 },

@@ -4,7 +4,6 @@ import { api, internal } from "./_generated/api";
 import { Id } from "./_generated/dataModel";
 import { haversineMeters } from "./geo";
 import { VENUES } from "./venues";
-import { MAX_OVERPASS_RADIUS_METERS } from "../lib/places";
 import { requireUserId } from "./identity";
 import { getWalkingRouteCached } from "./walking";
 
@@ -14,6 +13,9 @@ import { getWalkingRouteCached } from "./walking";
 // (removed after verifying this) if it ever needs swapping again.
 const MODEL = "google/gemini-3.5-flash-lite";
 const GMI_URL = "https://api.gmi-serving.com/v1/chat/completions";
+
+/** Plans stay close by, however far the person is searching for people. */
+const MAX_PLAN_RADIUS_METERS = 8_000;
 
 // Assembles a Notion (group + place + plan) from who's nearby right now.
 // This is the AI Notion builder from plan.md §2.
@@ -57,20 +59,8 @@ export const buildNotion = action({
       .map((c) => `- id=${c.user!._id} name=${c.user!.name} mood=${c.status.mood} blurb=${c.user!.blurb || "(none)"}`)
       .join("\n");
 
-    // Real places around the requester, mood-filtered. Outside the imported
-    // regions this may have to ask Overpass, which is best-effort: if it is
-    // down we still plan, just against whatever is cached (or the fixtures).
-    const placeRadius = Math.min(args.radiusMeters, MAX_OVERPASS_RADIUS_METERS);
-    try {
-      await ctx.runAction(api.places.ensureNearby, {
-        lat: args.lat,
-        lng: args.lng,
-        radiusMeters: placeRadius,
-      });
-    } catch (error) {
-      console.warn("Place refresh failed, planning from cache:", error);
-    }
-
+    // Real places around the requester, mood-filtered.
+    const placeRadius = Math.min(args.radiusMeters, MAX_PLAN_RADIUS_METERS);
     const closest = await ctx.runQuery(api.places.nearby, {
       lat: args.lat,
       lng: args.lng,
@@ -82,13 +72,20 @@ export const buildNotion = action({
     // notable of a wider set instead.
     const places = [...closest].sort((a, b) => (b.rank ?? 0) - (a.rank ?? 0)).slice(0, 20);
 
+    // The fixtures stand in for an empty table in Victoria. Anywhere else they
+    // would send people to another city, so say there is nothing to offer.
+    const fixtures = VENUES.filter((v) => haversineMeters(args.lat, args.lng, v.lat, v.lng) <= placeRadius);
+    if (places.length === 0 && fixtures.length === 0) {
+      throw new Error("Rally doesn't know any places to meet around here yet. Create a Notion and drop a pin instead.");
+    }
+
     const venueLines = (
       places.length > 0
         ? places.map(
             (p) =>
               `- ${p.name} [${p.category}${p.address ? `, ${p.address}` : ""}] (lat=${p.lat}, lng=${p.lng}, ${p.distanceMeters} m away)`,
           )
-        : VENUES.map((v) => `- ${v.name} (lat=${v.lat}, lng=${v.lng})`)
+        : fixtures.map((v) => `- ${v.name} (lat=${v.lat}, lng=${v.lng})`)
     ).join("\n");
 
     const prompt = `You are Rally's Notion builder. A Notion is a real-time group activity: a small group of people, a place, and a plan.

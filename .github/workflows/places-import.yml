@@ -1,0 +1,74 @@
+name: Monthly places import
+
+# Loads the newest Overture Maps release into Convex, one region after another.
+# What it does and how to roll back: DOCUMENTATION/places-data.md section 5.
+#
+# Needs one repository secret, CONVEX_DEPLOY_KEY. That key alone decides which
+# deployment is written to. Without --prod below, the script refuses any key
+# that is not for a dev deployment.
+
+on:
+  schedule:
+    # Overture publishes on the third Wednesday, so the 21st at the latest.
+    # GitHub only runs schedules from the default branch.
+    - cron: "17 10 25 * *"
+  workflow_dispatch:
+    inputs:
+      region:
+        description: A region id from lib/placeRegions.ts, or all
+        default: all
+      release:
+        description: Overture release, such as 2026-12-16.0. Empty means the latest
+        default: ""
+      rollback:
+        description: Reload the saved snapshot of this earlier release instead
+        default: ""
+      dry_run:
+        description: Compare only, change nothing
+        type: boolean
+        default: false
+      force:
+        description: Import even though the counts moved more than 15%. Find out why first
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Imports share one staging table. The script takes a lock as well, which also
+# covers someone running it by hand.
+concurrency:
+  group: places-import
+  cancel-in-progress: false
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run places:test
+      - name: Import
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          REGION: ${{ inputs.region || 'all' }}
+          RELEASE: ${{ inputs.release }}
+          ROLLBACK: ${{ inputs.rollback }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          if [ -z "$CONVEX_DEPLOY_KEY" ]; then
+            echo "::error::The CONVEX_DEPLOY_KEY repository secret is not set."
+            exit 1
+          fi
+          args=(--region "$REGION")
+          if [ -n "$RELEASE" ]; then args+=(--release "$RELEASE"); fi
+          if [ -n "$ROLLBACK" ]; then args+=(--rollback "$ROLLBACK"); fi
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          if [ "$FORCE" = "true" ]; then args+=(--force); fi
+          npm run places:import -- "${args[@]}"

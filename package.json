@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint .",
     "convex:dev": "convex dev",
-    "places:import": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/places/import.ts"
+    "places:import": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/places/import.ts",
+    "places:test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test scripts/places/transform.test.ts"
   },
   "dependencies": {
     "@auth/core": "^0.41.3",

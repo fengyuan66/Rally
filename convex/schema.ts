@@ -144,12 +144,12 @@ export default defineSchema({
     .index("by_join_key", ["joinKey"])
     .index("by_demo_key", ["demoKey"]),
 
-  // Real-world places. Somebody else's data, not a source of truth. Two ways
-  // in: the monthly bulk import (convex/placesImport.ts, see
-  // DOCUMENTATION/places-data.md), and, outside the regions it covers, the
-  // older live Overpass fetch in convex/places.ts. Rows are never deleted,
-  // because notions, pins, trip steps and votes point at them; a place that
-  // goes away is marked `retired` and loses its tiles, so no map read sees it.
+  // Real-world places. Somebody else's data, not a source of truth. They come
+  // from the monthly bulk import (convex/placesImport.ts, see
+  // DOCUMENTATION/places-data.md). Rows without a `region` are older: a live
+  // OpenStreetMap fetch cached them before it was retired. Rows are never
+  // deleted, because notions, pins, trip steps and votes point at them; a place
+  // that goes away is marked `retired` and loses its tiles, so no map read sees it.
   places: defineTable({
     source: v.union(v.literal("osm"), v.literal("overture")),
     // OSM: "node/12345" (ids are only unique per element type). Overture: the
@@ -187,8 +187,10 @@ export default defineSchema({
     .searchIndex("search_name", { searchField: "name", filterFields: ["region"] }),
 
   // Changes waiting to be merged by convex/placesImport.ts. The import script
-  // replaces this table's contents; the merge empties it again.
+  // replaces this table's contents; the merge empties it again. `importId` ties
+  // each row to its import, so leftovers from a crashed one are never applied.
   placesStaging: defineTable({
+    importId: v.string(),
     op: v.union(v.literal("upsert"), v.literal("missing"), v.literal("retire")),
     // The row to update in place. Absent for a place we have not seen.
     existingId: v.optional(v.id("places")),
@@ -211,25 +213,32 @@ export default defineSchema({
     ),
   }),
 
-  // One row per region whose import has finished. Its presence is what turns
-  // off live Overpass fetching there.
+  // At most one row: the import running now. Imports share `placesStaging`, so
+  // two at once would mix their changes. It expires in case a run is killed.
+  placeImports: defineTable({
+    importId: v.string(),
+    region: v.string(),
+    release: v.string(),
+    expiresAt: v.number(),
+  }),
+
+  // What each recent import loaded, as a gzipped file in Convex storage, so a
+  // bad release can be rolled back after Overture has deleted the old one.
+  placeSnapshots: defineTable({
+    region: v.string(),
+    release: v.string(),
+    storageId: v.id("_storage"),
+    placeCount: v.number(),
+  }).index("by_region", ["region"]),
+
+  // One row per region whose import has finished. Its presence is what marks
+  // the region as covered.
   placeRegions: defineTable({
     region: v.string(),
     release: v.string(),
     placeCount: v.number(),
     importedAt: v.number(),
   }).index("by_region", ["region"]),
-
-  // One row per region we have already asked the provider about, so a busy
-  // map doesn't hammer the free Overpass endpoint.
-  placeFetches: defineTable({
-    cellKey: v.string(),
-    lat: v.number(),
-    lng: v.number(),
-    radiusMeters: v.number(),
-    placeCount: v.number(),
-    fetchedAt: v.number(),
-  }).index("by_cell_key", ["cellKey"]),
 
   members: defineTable({
     notionId: v.id("notions"),
@@ -546,7 +555,6 @@ export default defineSchema({
   // long TTL is safe. `key` quantizes the ordered waypoint list to a ~35m grid
   // (the endpoints get snapped to the nearest path by the provider anyway), so
   // near-identical requests from the same or different users share one row.
-  // This is the same cell-cache shape as `placeFetches` above.
   walkingRoutes: defineTable({
     key: v.string(),
     coordinates: v.array(v.array(v.number())),

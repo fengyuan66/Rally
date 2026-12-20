@@ -23,7 +23,7 @@ Read in this order:
    independently-phased feature on top of the base map stack.
 5. **[places-data.md](places-data.md)** — where place data comes from: the
    ranked source list, and the bulk import, refresh and city-expansion plan.
-   Phase 1 (Victoria) is built. A sub-document of `map.md`.
+   Phases 1 and 2 (Victoria, Metro Vancouver) are built. A sub-document of `map.md`.
 
 ## Where things live
 
@@ -33,7 +33,7 @@ Read in this order:
 | Root agent instructions | [`CLAUDE.md`](../CLAUDE.md), [`AGENTS.md`](../AGENTS.md) | Read automatically from the repo root by Claude Code and other coding agents; both just point back into this folder for full project context. Their top section is Convex-managed — edit only below the `<!-- convex-ai-end -->` marker, or a re-run of `npx convex ai-files install` won't touch your addition but a manual re-copy might clobber it. |
 | Brainstorm board source | [`ExcalidrawPlan.svg`](../ExcalidrawPlan.svg), [`Daydream.excalidraw`](../Daydream.excalidraw) | Binary/vector source assets rather than prose docs; `plan.md` §1 links to the SVG as its source. Left at repo root next to the other project-level files. |
 
-## Current status (as of 2026-08-25)
+## Current status (as of 2026-12-19)
 
 See `plan.md` §6 for the authoritative, per-milestone detail — this is just
 the summary:
@@ -46,9 +46,10 @@ the summary:
 - **Co-create map (`collabmap.md`):** CM1–CM4 built; **CM6** (owner-movable
   meeting place + ENTER/EXIT points with green/red halos) ✅. CM5 polish is the
   remaining open phase.
-- **Places data (`places-data.md`):** 🚧 phase 1 of 5 built (2026-12-19).
-  Victoria runs on a bulk import, on the dev deployment only; everywhere else
-  still uses live OpenStreetMap lookups.
+- **Places data (`places-data.md`):** 🚧 phases 1 and 2 of 5 built (2026-12-19),
+  on the dev deployment only. Victoria and Metro Vancouver run on a bulk import.
+  Live OpenStreetMap lookups are gone, so other cities get no new places. The
+  monthly job is written but not switched on.
 
 ## Keeping these docs current
 

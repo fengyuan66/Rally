@@ -15,7 +15,6 @@ import { JoinByName } from "@/components/JoinByName";
 import { MyNotionsPanel } from "@/components/MyNotionsPanel";
 import { Id } from "@/convex/_generated/dataModel";
 import type { MapPin, MapRoute, MeetingPlacePick, NotionPin, PlacePin, StatusPin, WalkingRoute } from "@/components/RallyMap";
-import { PLACE_TILE_RADIUS_METERS, placeFetchCellKey, placePrefetchTileCenters } from "@/lib/places";
 import { type Bounds, type TileRange, tileRangeForView } from "@/lib/placeTiles";
 import {
   clampSearchRadius,
@@ -36,8 +35,7 @@ export default function Home() {
   const { userId } = useCurrentUser();
   const [location, setLocation] = useState<{ lat: number; lng: number } | null>(null);
   // The blue pin follows every GPS reading, while this only moves after a
-  // meaningful change, so GPS jitter neither re-tops the place cache nor
-  // recalculates every place's distance.
+  // meaningful change, so GPS jitter does not recalculate every place's distance.
   const [placeQueryLocation, setPlaceQueryLocation] = useState<{
     lat: number;
     lng: number;
@@ -133,45 +131,6 @@ export default function Home() {
     setPlaceRange((previous) => (JSON.stringify(previous) === JSON.stringify(next) ? previous : next));
   }, []);
   const places = useQuery(api.places.inView, placeRange && showPlaces ? placeRange : "skip");
-
-  // Outside the imported regions (lib/placeRegions.ts) places still come from
-  // Overpass: cache the tile under the user first, then queue its eight
-  // neighbours. Inside one, each call returns without fetching. A fixed tile has a 30-day Convex TTL, and serializing the queue avoids
-  // a burst of Overpass requests when the map opens or the user moves.
-  const ensurePlaces = useAction(api.places.ensureNearby);
-  const requestedCellsRef = useRef(new Set<string>());
-  useEffect(() => {
-    if (!placeQueryLocation || !showPlaces) return;
-    const center = placeQueryLocation;
-    let cancelled = false;
-
-    async function fillTiles() {
-      const tiles = placePrefetchTileCenters(center.lat, center.lng);
-      for (const [index, tile] of tiles.entries()) {
-        if (cancelled) return;
-        const cellKey = placeFetchCellKey(tile.lat, tile.lng, PLACE_TILE_RADIUS_METERS);
-        if (requestedCellsRef.current.has(cellKey)) continue;
-        requestedCellsRef.current.add(cellKey);
-        try {
-          await ensurePlaces({ lat: tile.lat, lng: tile.lng, radiusMeters: PLACE_TILE_RADIUS_METERS });
-        } catch (error) {
-          // Let a later render retry — the provider is best-effort.
-          requestedCellsRef.current.delete(cellKey);
-          console.warn("Could not refresh nearby places:", error);
-        }
-        // Keep a small gap between provider requests; the first, visible tile
-        // has no delay and the neighbouring tiles fill in unobtrusively.
-        if (index < tiles.length - 1 && !cancelled) {
-          await new Promise<void>((resolve) => window.setTimeout(resolve, 700));
-        }
-      }
-    }
-
-    void fillTiles();
-    return () => {
-      cancelled = true;
-    };
-  }, [placeQueryLocation, showPlaces, ensurePlaces]);
 
   const lastPlacePinsRef = useRef<PlacePin[]>([]);
   const placePins = useMemo<PlacePin[]>(() => {
@@ -337,7 +296,13 @@ export default function Home() {
               <span className="font-medium">Show real places</span>
               {showPlaces && (
                 <span className="ml-auto text-xs text-neutral-500">
-                  {!placeRange ? "zoom in to see them" : places === undefined ? "loading…" : `${places.length} on the map`}
+                  {!placeRange
+                    ? "zoom in to see them"
+                    : places === undefined
+                      ? "loading…"
+                      : places.length === 0
+                        ? "none here yet"
+                        : `${places.length} on the map`}
                 </span>
               )}
             </label>
