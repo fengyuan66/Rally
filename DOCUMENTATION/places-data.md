@@ -3,7 +3,7 @@
 **Status (2026-12-19): phases 1 and 2 are built, on the dev deployment only.**
 Greater Victoria (5,545 places) and Metro Vancouver (30,202) are imported, and
 live Overpass lookups are gone. Production has no places at all. The monthly job
-is written but has never run: it needs a secret, and to be on `master`
+is on: its first run on GitHub, started by hand, passed on 2026-12-19
 (section 5). Phases 3 to 5 are still a plan. Sub-document of [plan.md](plan.md)
 and [map.md](map.md).
 
@@ -312,13 +312,13 @@ after Overture's third-Wednesday release, and can be started by hand from the
 Actions tab. It imports every region in turn. If one fails, it still does the
 rest, then fails the run.
 
-**Not active yet.** It needs:
+**On since 2026-12-19, for dev.** It depends on:
 
 1. A repository secret named `CONVEX_DEPLOY_KEY`. **The key decides which
    deployment is written to.** The workflow never passes `--prod`, so it accepts
    only a dev key. Moving it to production means a production key *and* adding
    `--prod` to the workflow, after deploying the code there.
-2. To be on `master`: GitHub runs schedules only from the default branch. In a
+2. Being on `master`: GitHub runs schedules only from the default branch. In a
    public repository it also switches them off after 60 days without activity.
 
 When the 15% check stops it, find out why, then start it by hand with `force`.
@@ -392,7 +392,7 @@ Events expire, so they need their own table and a daily job.
 | Phase | Work | Done when |
 |---|---|---|
 | **P1** ✅ dev | Import script, new schema, Victoria from Tier 1 Overture data | Map, picker and AI builder run on imported data; old `placeId` links work |
-| **P2** ✅ dev | Metro Vancouver, monthly job (written, not switched on), checks, Overpass retired | A second release imports with only changed rows uploaded |
+| **P2** ✅ dev | Metro Vancouver, monthly job (on, dev only), checks, Overpass retired | A second release imports with only changed rows uploaded |
 | **P3** | Liquor hours, OSM hours, Data sources page (city-wide search shipped in P1) | The AI builder avoids places known to be closed |
 | **P4** | Vancouver, Victoria, Saanich and Surrey extras; libraries | Each is a config entry plus a field map |
 | **P5** | Next regions; transit; events | A new city opens with a config change only |

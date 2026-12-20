@@ -49,7 +49,7 @@ the summary:
 - **Places data (`places-data.md`):** 🚧 phases 1 and 2 of 5 built (2026-12-19),
   on the dev deployment only. Victoria and Metro Vancouver run on a bulk import.
   Live OpenStreetMap lookups are gone, so other cities get no new places. The
-  monthly job is written but not switched on.
+  monthly job is on, for dev only.
 
 ## Keeping these docs current
 
