@@ -26,6 +26,7 @@ import { parseArgs } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { PLACE_REGIONS, inBounds, type PlaceRegion } from "../../lib/placeRegions.ts";
 import { tileKey, tileRange } from "../../lib/placeTiles.ts";
+import { OSM_CLASSES } from "./categories.ts";
 import { extractRegion, latestRelease, type Extract } from "./overture.ts";
 import {
   MAX_SHIFT,
@@ -37,6 +38,8 @@ import {
 } from "./transform.ts";
 
 const OUTPUT_DIR = ".places";
+/** What OpenStreetMap supplied before venues: parks, courts, washrooms... */
+const OSM_BASE_CATEGORIES = new Set(Object.values(OSM_CLASSES));
 const CONVEX_CLI = join("node_modules", "convex", "bin", "main.js");
 
 interface Options {
@@ -118,7 +121,7 @@ async function readSnapshot(region: PlaceRegion, release: string, prod: boolean)
   const response = await fetch(url);
   if (!response.ok) throw new Error(`Could not download the snapshot (${response.status}).`);
   const lines = gunzipSync(Buffer.from(await response.arrayBuffer())).toString("utf8").trimEnd().split("\n");
-  return { places: lines.map((line) => JSON.parse(line) as Place), closedIds: new Set() };
+  return { places: lines.map((line) => JSON.parse(line) as Place), closedIds: new Set(), venueIds: new Set() };
 }
 
 async function saveSnapshot(region: PlaceRegion, release: string, places: Place[], prod: boolean) {
@@ -137,7 +140,7 @@ async function saveSnapshot(region: PlaceRegion, release: string, places: Place[
 async function importRegion(region: PlaceRegion, { release, rollback, dryRun, force, prod }: Options) {
   const source = rollback ? "snapshot of Overture" : "Overture";
   console.log(`\n${region.label}, ${source} ${release}${dryRun ? " (dry run)" : ""}`);
-  const { places, closedIds } = await (rollback
+  const { places, closedIds, venueIds } = await (rollback
     ? readSnapshot(region, release, prod)
     : extractRegion(region, release));
   const sources = countBy(places, (place) => place.source);
@@ -168,7 +171,16 @@ async function importRegion(region: PlaceRegion, { release, rollback, dryRun, fo
     // Half of a first import is not something to measure against, or a rerun
     // after a crash would look like a sudden jump.
     const covered = run<boolean>("isCovered", { region: region.id }, prod);
-    const problems = suspiciousShifts(covered ? existing : [], places);
+    // The first import with OpenStreetMap venues adds them all at once. That is
+    // expected, so measure everything else that time.
+    const venuesBefore = existing.some(
+      (row) => row.region && row.source === "osm" && !OSM_BASE_CATEGORIES.has(row.category),
+    );
+    const measured = venuesBefore ? places : places.filter((place) => !venueIds.has(place.sourceId));
+    if (!venuesBefore && venueIds.size > 0) {
+      console.log(`First import with OpenStreetMap venues: the ${venueIds.size} added are left out of the count check.`);
+    }
+    const problems = suspiciousShifts(covered ? existing : [], measured);
     if (problems.length > 0) {
       console.error(`Counts look wrong (limit ${MAX_SHIFT * 100}%):\n  ${problems.join("\n  ")}`);
       if (!force && !dryRun) {

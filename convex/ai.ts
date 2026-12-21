@@ -6,6 +6,8 @@ import { haversineMeters } from "./geo";
 import { VENUES } from "./venues";
 import { requireUserId } from "./identity";
 import { getWalkingRouteCached } from "./walking";
+import { closedDuring } from "../lib/openingHours";
+import { placeRegionAt } from "../lib/placeRegions";
 
 // deepseek-ai/DeepSeek-R1 (GMI's documented example id) 404s on this
 // account's serverless endpoint. gemini-3.5-flash-lite is fast, cheap, and
@@ -16,6 +18,10 @@ const GMI_URL = "https://api.gmi-serving.com/v1/chat/completions";
 
 /** Plans stay close by, however far the person is searching for people. */
 const MAX_PLAN_RADIUS_METERS = 8_000;
+/** A place must stay open this long after the plan is made. */
+const PLAN_WINDOW_MINUTES = 60;
+/** Outside every imported region; Rally's cities are all on Pacific time today. */
+const DEFAULT_TIME_ZONE = "America/Vancouver";
 
 // Assembles a Notion (group + place + plan) from who's nearby right now.
 // This is the AI Notion builder from plan.md §2.
@@ -68,9 +74,18 @@ export const buildNotion = action({
       mood: args.mood,
       limit: 60,
     });
+    // A plan leaves within 20 minutes and lasts a while, so leave out places
+    // whose hours say they are closed now or will be within the hour. Places
+    // with unknown hours stay in (places-data.md phase 3).
+    const timeZone = placeRegionAt(args.lat, args.lng)?.timeZone ?? DEFAULT_TIME_ZONE;
+    const now = new Date();
+    const open = closest.filter((p) => !closedDuring(p.openingHours, now, PLAN_WINDOW_MINUTES, timeZone));
+    if (closest.length > 0 && open.length === 0) {
+      throw new Error("Every place Rally knows around here looks closed right now. Try a wider radius or another mood.");
+    }
     // Downtown, the closest few are whatever shares the block. Offer the most
     // notable of a wider set instead.
-    const places = [...closest].sort((a, b) => (b.rank ?? 0) - (a.rank ?? 0)).slice(0, 20);
+    const places = [...open].sort((a, b) => (b.rank ?? 0) - (a.rank ?? 0)).slice(0, 20);
 
     // The fixtures stand in for an empty table in Victoria. Anywhere else they
     // would send people to another city, so say there is nothing to offer.

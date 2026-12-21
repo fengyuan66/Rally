@@ -157,6 +157,8 @@ export const mergeBatch = internalMutation({
           address: place.address,
           website: place.website,
           phone: place.phone,
+          openingHours: place.openingHours,
+          liquorHours: place.liquorHours,
           tile12: tileKeyAt(place.lat, place.lng, 12),
           tile15: tileKeyAt(place.lat, place.lng, 15),
           region,

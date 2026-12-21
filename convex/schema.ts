@@ -164,7 +164,12 @@ export default defineSchema({
     lng: v.number(),
     address: v.optional(v.string()),
     website: v.optional(v.string()),
+    // OpenStreetMap `opening_hours` syntax, always from OpenStreetMap, even on
+    // an Overture place. lib/openingHours.ts reads it.
     openingHours: v.optional(v.string()),
+    // Hours the place may serve alcohol, from BC's liquor licence list, in the
+    // same syntax. Not opening hours: show them labelled as liquor service.
+    liquorHours: v.optional(v.string()),
     phone: v.optional(v.string()),
     refreshedAt: v.number(),
     // Licence of the source record, e.g. "ODbL-1.0". Needed for attribution.
@@ -210,6 +215,8 @@ export default defineSchema({
         address: v.optional(v.string()),
         website: v.optional(v.string()),
         phone: v.optional(v.string()),
+        openingHours: v.optional(v.string()),
+        liquorHours: v.optional(v.string()),
         license: v.string(),
         rank: v.number(),
         hash: v.string(),

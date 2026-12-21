@@ -6,6 +6,8 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { PLACE_CATEGORY_COLORS, PLACE_FALLBACK_COLOR, categoryById } from "@/lib/places";
 import type { Bounds } from "@/lib/placeTiles";
 import { addPlaceIcons, hideBasemapPlaceIcons, loadPlaceIcons, placeIconImage } from "@/lib/placeIcons";
+import { openStateAt } from "@/lib/openingHours";
+import { placeRegionAt } from "@/lib/placeRegions";
 
 // The neutral view for someone whose location we don't have. This is
 // deliberately not a city-specific fallback: an approximate map view must
@@ -42,7 +44,10 @@ export interface PlacePin {
   /** A finer icon than the category's (pizza, tennis), when the source knew. */
   icon?: string;
   address?: string;
+  /** OpenStreetMap opening_hours syntax (lib/openingHours.ts). */
   openingHours?: string;
+  /** Licensed liquor service hours, same syntax. Not opening hours. */
+  liquorHours?: string;
   website?: string;
   phone?: string;
   /** Which data set the place came from; decides the credit line. */
@@ -281,6 +286,7 @@ function placesGeoJson(places: PlacePin[]) {
         iconImage: placeIconImage(p),
         address: p.address ?? "",
         openingHours: p.openingHours ?? "",
+        liquorHours: p.liquorHours ?? "",
         website: p.website ?? "",
         phone: p.phone ?? "",
         source: p.source,
@@ -297,7 +303,7 @@ function placesGeoJson(places: PlacePin[]) {
 // the same POIs does not make MapLibre replace the entire source.
 function placeSourceSignature(places: PlacePin[]) {
   return places
-    .map((p) => [p.id, p.lat, p.lng, p.name, p.category, p.icon ?? "", p.address ?? "", p.openingHours ?? "", p.website ?? "", p.phone ?? "", p.source, p.rank].join("\u001f"))
+    .map((p) => [p.id, p.lat, p.lng, p.name, p.category, p.icon ?? "", p.address ?? "", p.openingHours ?? "", p.liquorHours ?? "", p.website ?? "", p.phone ?? "", p.source, p.rank].join("\u001f"))
     .sort()
     .join("\u001e");
 }
@@ -327,17 +333,31 @@ function placePopupElement(props: Record<string, unknown>): HTMLElement {
     .join(" · ");
   wrapper.append(meta);
 
-  for (const [key, className] of [
-    ["address", "mt-1 text-xs text-neutral-600"],
-    ["openingHours", "mt-1 text-xs text-neutral-500"],
-  ] as const) {
-    const value = str(key);
-    if (!value) continue;
+  const addLine = (text: string, className: string) => {
     const line = document.createElement("p");
     line.className = className;
-    line.textContent = value;
+    line.textContent = text;
     wrapper.append(line);
+    return line;
+  };
+  if (str("address")) addLine(str("address"), "mt-1 text-xs text-neutral-600");
+
+  const hours = str("openingHours");
+  if (hours) {
+    const coordinates = Array.isArray(props.coordinates) ? (props.coordinates as number[]) : [];
+    const region = coordinates.length === 2 ? placeRegionAt(coordinates[1], coordinates[0]) : undefined;
+    const state = region ? openStateAt(hours, new Date(), region.timeZone) : null;
+    const line = addLine("", "mt-1 text-xs text-neutral-500");
+    if (state) {
+      const badge = document.createElement("span");
+      badge.className = state === "open" ? "font-medium text-green-700" : "font-medium text-red-700";
+      badge.textContent = state === "open" ? "Open now · " : "Closed now · ";
+      line.append(badge);
+    }
+    line.append(document.createTextNode(hours));
   }
+  const liquor = str("liquorHours");
+  if (liquor) addLine(`Liquor service: ${liquor}`, "mt-1 text-xs text-neutral-500");
 
   const phone = str("phone");
   if (/^[+\d][\d\s().-]{5,}$/.test(phone)) {
@@ -366,9 +386,16 @@ function placePopupElement(props: Record<string, unknown>): HTMLElement {
   credit.textContent = [
     fromOverture ? "Overture Maps Foundation" : "",
     !fromOverture || str("openingHours") ? "© OpenStreetMap contributors" : "",
+    liquor ? "Contains information licensed under the Open Government Licence – British Columbia" : "",
   ]
     .filter(Boolean)
     .join(" · ");
+  const sources = document.createElement("a");
+  sources.className = "ml-1 underline";
+  sources.href = "/sources";
+  sources.target = "_blank";
+  sources.textContent = "Data sources";
+  credit.append(" · ", sources);
   wrapper.append(credit);
 
   return wrapper;
@@ -1237,7 +1264,9 @@ export default function RallyMap({
         placePopupRef.current?.remove();
         placePopupRef.current = new maplibregl.Popup({ offset: 10, closeButton: false })
           .setLngLat(feature.geometry.coordinates as [number, number])
-          .setDOMContent(placePopupElement(feature.properties ?? {}))
+          .setDOMContent(
+            placePopupElement({ ...feature.properties, coordinates: feature.geometry.coordinates }),
+          )
           .addTo(map);
       });
       map.on("mouseenter", [PLACES_DOT_LAYER_ID, PLACES_ICON_LAYER_ID], () => (map.getCanvas().style.cursor = "pointer"));

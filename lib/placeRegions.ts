@@ -17,7 +17,13 @@ export interface PlaceRegion {
    * small local chains get treated like Subway.
    */
   chainBranches: number;
+  /** IANA zone, for reading opening hours on local time. */
+  timeZone: string;
+  /** The Geofabrik OpenStreetMap extract that covers the region, for its venues. */
+  osmExtract: string;
 }
+
+const BC_EXTRACT = "https://download.geofabrik.de/north-america/canada/british-columbia-latest.osm.pbf";
 
 export const PLACE_REGIONS: PlaceRegion[] = [
   {
@@ -26,6 +32,8 @@ export const PLACE_REGIONS: PlaceRegion[] = [
     country: "CA",
     bounds: { south: 48.3, west: -123.65, north: 48.72, east: -123.2 },
     chainBranches: 4,
+    timeZone: "America/Vancouver",
+    osmExtract: BC_EXTRACT,
   },
   {
     id: "metro-vancouver",
@@ -34,6 +42,8 @@ export const PLACE_REGIONS: PlaceRegion[] = [
     // Starts at the US border and runs from Bowen Island to Langley.
     bounds: { south: 49.0, west: -123.35, north: 49.45, east: -122.4 },
     chainBranches: 10,
+    timeZone: "America/Vancouver",
+    osmExtract: BC_EXTRACT,
   },
 ];
 

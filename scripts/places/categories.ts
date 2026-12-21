@@ -116,6 +116,76 @@ export const OSM_CLASSES: Record<string, string> = {
   drinking_water: "drinking_water",
 };
 
+/**
+ * OpenStreetMap venue tags (read directly, not through Overture) and the Rally
+ * category each becomes. They fill places Overture lacks (places-data.md,
+ * "Why places are missing"). Shops are limited to the kinds Overture already
+ * gives us, until the shop question is settled.
+ */
+export const OSM_VENUE_TAGS: Record<string, Record<string, string>> = {
+  amenity: {
+    restaurant: "restaurant",
+    cafe: "cafe",
+    fast_food: "fast_food",
+    food_court: "fast_food",
+    ice_cream: "ice_cream",
+    bar: "bar",
+    pub: "bar",
+    biergarten: "bar",
+    nightclub: "nightlife",
+    karaoke_box: "nightlife",
+    cinema: "cinema",
+    theatre: "cinema",
+    arts_centre: "culture",
+    library: "library",
+    community_centre: "community",
+    marketplace: "market",
+    events_venue: "venue",
+  },
+  shop: {
+    bakery: "bakery",
+    pastry: "bakery",
+    confectionery: "ice_cream",
+    ice_cream: "ice_cream",
+    deli: "fast_food",
+    books: "shop",
+    music: "shop",
+    video_games: "shop",
+    games: "shop",
+    toys: "shop",
+    second_hand: "shop",
+    mall: "shop",
+  },
+  leisure: {
+    fitness_centre: "sports",
+    sports_centre: "sports",
+    bowling_alley: "games",
+    escape_game: "games",
+    amusement_arcade: "games",
+    miniature_golf: "games",
+    water_park: "games",
+    ice_rink: "sports",
+  },
+  tourism: {
+    museum: "culture",
+    gallery: "culture",
+    zoo: "culture",
+    aquarium: "culture",
+    theme_park: "games",
+  },
+};
+
+/** The first of these tags a venue carries decides its category. */
+export const OSM_VENUE_KEYS = Object.keys(OSM_VENUE_TAGS);
+
+export function categoryForOsmVenue(tags: Record<string, string>): string | null {
+  for (const key of OSM_VENUE_KEYS) {
+    const category = OSM_VENUE_TAGS[key][tags[key]];
+    if (category) return category;
+  }
+  return null;
+}
+
 /** Cities map drainage land and utility strips as named parks. Nobody meets there. */
 export const UTILITY_PARK = /(gree[nm]belts?|detention pond|utility row|right[ -]of[ -]way)$/i;
 
@@ -345,10 +415,97 @@ export function iconForOsm(osmClass: string, sport: string | null): string | und
   return OSM_CLASS_ICONS[osmClass];
 }
 
+/** OSM venue tag values ("amenity=pub" is keyed "pub"). */
+const OSM_VENUE_ICONS: Record<string, string> = {
+  pub: "pub",
+  biergarten: "brewery",
+  nightclub: "nightclub",
+  karaoke_box: "karaoke",
+  theatre: "theatre",
+  arts_centre: "cultural-centre",
+  library: "library",
+  community_centre: "community-centre",
+  marketplace: "farmers-market",
+  events_venue: "event-venue",
+  food_court: "food-court",
+  ice_cream: "ice-cream",
+  confectionery: "candy",
+  deli: "deli",
+  books: "books-records",
+  music: "books-records",
+  video_games: "toys-games",
+  games: "toys-games",
+  toys: "toys-games",
+  second_hand: "thrift-vintage",
+  mall: "mall",
+  fitness_centre: "gym",
+  bowling_alley: "bowling",
+  escape_game: "escape-room",
+  amusement_arcade: "arcade",
+  miniature_golf: "mini-golf",
+  water_park: "water-park",
+  ice_rink: "ice-rink",
+  museum: "museum",
+  gallery: "art-gallery",
+  zoo: "zoo-aquarium",
+  aquarium: "zoo-aquarium",
+  theme_park: "amusement-park",
+};
+
+/** OSM `cuisine=*` values (the first one listed) on places to eat and drink. */
+const OSM_CUISINE_ICONS: Record<string, string> = {
+  pizza: "pizza",
+  burger: "burger",
+  sushi: "sushi",
+  ramen: "ramen",
+  dumpling: "dumplings",
+  dim_sum: "dumplings",
+  mexican: "tacos",
+  tex_mex: "tacos",
+  korean: "korean-bbq",
+  indian: "indian",
+  nepalese: "indian",
+  pakistani: "indian",
+  vietnamese: "pho",
+  thai: "thai",
+  breakfast: "brunch",
+  brunch: "brunch",
+  vegan: "vegan",
+  vegetarian: "vegan",
+  seafood: "seafood",
+  fish_and_chips: "seafood",
+  sandwich: "sandwich",
+  bagel: "bagel",
+  donut: "donut",
+  dessert: "dessert",
+  ice_cream: "ice-cream",
+  frozen_yogurt: "ice-cream",
+  bubble_tea: "bubble-tea",
+  coffee_shop: "cafe",
+  tea: "tea-house",
+  juice: "juice",
+};
+
+export function iconForOsmVenue(tags: Record<string, string>): string | undefined {
+  const cuisine = (tags.cuisine ?? "").split(";")[0].trim().toLowerCase();
+  if (tags.amenity && OSM_CUISINE_ICONS[cuisine]) return OSM_CUISINE_ICONS[cuisine];
+  if (tags.leisure === "sports_centre" && tags.sport === "climbing") return "climbing-gym";
+  if (tags.leisure === "sports_centre" && tags.sport === "swimming") return "swimming-pool";
+  for (const key of OSM_VENUE_KEYS) {
+    const icon = OSM_VENUE_ICONS[tags[key]];
+    if (icon && OSM_VENUE_TAGS[key][tags[key]]) return icon;
+  }
+  return undefined;
+}
+
 /** Every icon these tables can give, for the test that the files exist. */
 export const MAPPED_ICONS = new Set([
   ...Object.values(OVERTURE_ICONS),
   ...Object.values(OSM_CLASS_ICONS),
   ...Object.values(OSM_SPORT_ICONS),
+  ...Object.values(OSM_VENUE_ICONS),
+  ...Object.values(OSM_CUISINE_ICONS),
   "running-track",
+  "climbing-gym",
+  "swimming-pool",
 ]);

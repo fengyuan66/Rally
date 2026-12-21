@@ -3,8 +3,12 @@
 import { DuckDBInstance, type DuckDBConnection } from "@duckdb/node-api";
 import { inBounds, type PlaceRegion } from "../../lib/placeRegions.ts";
 import { IGNORED_NAMES, OSM_CLASSES, OVERTURE_ROOTS } from "./categories.ts";
+import { readLiquorLicences } from "./liquor.ts";
+import { readOsmVenues } from "./osm.ts";
 import {
   MIN_CONFIDENCE,
+  applyLiquorHours,
+  mergeOsmVenues,
   placesFromOsm,
   placesFromOverture,
   type OsmRow,
@@ -98,6 +102,8 @@ export interface Extract {
   places: Place[];
   /** Overture ids the release itself marks permanently closed. */
   closedIds: Set<string>;
+  /** OpenStreetMap venues added because Overture lacks them. Empty for a snapshot. */
+  venueIds: Set<string>;
 }
 
 export async function extractRegion(region: PlaceRegion, release: string): Promise<Extract> {
@@ -105,6 +111,15 @@ export async function extractRegion(region: PlaceRegion, release: string): Promi
   await db.run("install httpfs; load httpfs; install spatial; load spatial; set s3_region = 'us-west-2';");
   const overture = placesFromOverture(await readOverture(db, region, release), region.chainBranches);
   const osm = placesFromOsm(await readOsm(db, region, release));
-  const places = [...overture.places, ...osm].filter((place) => inBounds(region.bounds, place.lat, place.lng));
-  return { places, closedIds: overture.closedIds };
+
+  console.log("Reading OpenStreetMap venues and BC liquor licences");
+  const venues = mergeOsmVenues(overture.places, await readOsmVenues(region));
+  const liquor = applyLiquorHours(venues.places, await readLiquorLicences());
+  console.log(
+    `  ${venues.venueIds.size} venues Overture lacks added, ${venues.hoursFilled} Overture places given ` +
+      `opening hours, ${liquor.matched} given liquor service hours`,
+  );
+
+  const places = [...liquor.places, ...osm].filter((place) => inBounds(region.bounds, place.lat, place.lng));
+  return { places, closedIds: overture.closedIds, venueIds: venues.venueIds };
 }

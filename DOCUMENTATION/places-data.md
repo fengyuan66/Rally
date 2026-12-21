@@ -1,11 +1,13 @@
 # Places data: sources, import, refresh, expansion
 
-**Status (2026-12-20): phases 1 and 2 are built, on the dev deployment only.**
-Greater Victoria (5,545 places) and Metro Vancouver (30,202) are imported, and
-live Overpass lookups are gone. Production has no places at all, and stays empty until the dev data is right (see "Why places are missing"). The monthly job
-is on: its first run on GitHub, started by hand, passed on 2026-12-19
-(section 5). Phases 3 to 5 are still a plan. Sub-document of [plan.md](plan.md)
-and [map.md](map.md).
+**Status (2026-12-21): phases 1 to 3 are built, on the dev deployment only.**
+Greater Victoria (5,940 places) and Metro Vancouver (30,202) are imported, and
+live Overpass lookups are gone. Phase 3 (missing venues, opening hours, liquor
+hours, Data sources page) is imported for Victoria; Metro Vancouver gets it at
+its next monthly import. Production has no places at all, and stays empty until
+the dev data is right (see "Why places are missing"). The monthly job is on: its
+first run on GitHub, started by hand, passed on 2026-12-19 (section 5). Phases
+4 and 5 are still a plan. Sub-document of [plan.md](plan.md) and [map.md](map.md).
 
 ### Running the import
 
@@ -15,6 +17,11 @@ npm run places:import -- --region all                     # every region, one af
 npm run places:import -- --region victoria --rollback 2026-12-16.0
 npm run places:test
 ```
+
+Each run also downloads the Geofabrik BC extract (about 1.25 GB) into the
+system temp folder, `rally-places`, outside the repository because it may sit
+in a synced folder, and reuses it for 20 hours. Reading it takes about 15
+seconds. It downloads BC's liquor licence list (7 MB) too.
 
 Metro Vancouver takes one to three minutes. The import writes to whichever
 deployment the Convex CLI points at; `--prod` targets production. If
@@ -112,11 +119,14 @@ is rough, so treat the counts as a guide.
 MapTiler's terms forbid extracting its map content, but there is no need:
 the same OpenStreetMap data is free to download directly.
 
-### Why places are missing, and the fix (diagnosed 2026-12-20, not built)
+### Why places are missing, and the fix (diagnosed 2026-12-20, built 2026-12-21)
 
-**This must be fixed before launch.** The data works, but users will notice
-real places they cannot select. Production stays empty until dev is right
-(decided 2026-12-20).
+**Built for everything but shops.** Downtown Victoria now has 587 of the 588
+named OpenStreetMap venues of the kinds Rally lists (food, drink, culture,
+fitness, libraries, community centres, the shops below). The import adds the
+OpenStreetMap venues Overture lacks: 395 in Greater Victoria, among them Belfry
+Theatre, JBI Pub, the central library branch and Maize. Production stays empty
+until dev is right (decided 2026-12-20).
 
 **The rule (decided 2026-12-20): report what is there, like Google Maps.** A
 place is listed because it exists, not because Rally thinks it suits a
@@ -142,17 +152,60 @@ So the cut-off is not the problem. Two things are:
    question (which icons, how the map stays readable, what the AI builder
    offers) and are **parked for now** (2026-12-20).
 2. **Overture misses real places**, about a quarter of downtown, including
-   restaurants and cafes. The fix is to read OpenStreetMap's venues directly,
-   from the Geofabrik BC extract (Tier 2 below), and add the ones Overture
-   lacks. Where both have a place, keep Overture's record but let
-   OpenStreetMap's type fix an odd category (the theatre and pubs above). The
-   same extract carries opening hours, which phase 3 needs anyway, so this
-   fits into phase 3. DuckDB, which the import already uses, reads the file
-   (`ST_ReadOSM`). OpenStreetMap data is ODbL, the same as the parks half.
+   restaurants and cafes. **Fixed** by reading OpenStreetMap's venues from the
+   Geofabrik BC extract ([scripts/places/osm.ts](../scripts/places/osm.ts)).
+   [`mergeOsmVenues`](../scripts/places/transform.ts) matches each to an
+   Overture place by similar name within 150 m. A match keeps Overture's record
+   and takes OpenStreetMap's opening hours. A venue with no match becomes an
+   `osm` row of its own. A venue Overture files under an odd category (Belfry
+   Theatre) has no kept Overture twin, so it arrives this way too. The tags
+   that count, and their icons, are `OSM_VENUE_TAGS` and `iconForOsmVenue` in
+   [categories.ts](../scripts/places/categories.ts).
+
+**Why an extract, not Overpass.** The first build read the Overpass API. On the
+day, the main server answered 502 and two mirrors were broken, so an unattended
+monthly job cannot rely on it. The extract is a plain file that Geofabrik
+rebuilds daily for bulk use.
+
+**Licence: needs a check before commercial launch.** Restaurants and other
+venues now mix Overture and OpenStreetMap rows within one city. Section 3's
+reading of the ODbL says this mix can oblige us to publish the merged venue
+list under the ODbL. That is cheap (a monthly file), but get it reviewed (the
+open decision in section 8). Opening hours from OpenStreetMap on Overture rows
+were already in the plan and carry the same question.
 
 The check script was a one-off and is not in the repo. To repeat it: OSM
-venues from Overpass for the box, all Overture places in the same box with no
-filters, then the import's own filters and `placesFromOverture`.
+venues in the box from `readOsmVenues`, then match them by name within 150 m
+against `.places/victoria/<release>/places.jsonl` from a dry run.
+
+### Opening hours and liquor hours (phase 3, built 2026-12-21)
+
+- **Opening hours** come only from OpenStreetMap, in its `opening_hours`
+  syntax, stored as written. [lib/openingHours.ts](../lib/openingHours.ts)
+  reads the common forms (day ranges, split shifts, past midnight, 24/7, later
+  rules overriding earlier ones). Anything else, including holiday and date
+  rules, answers "don't know", never "closed". In Greater Victoria, 464
+  Overture places got hours from a twin, and most added venues have their own.
+- **The AI builder** ([convex/ai.ts](../convex/ai.ts)) leaves out a place whose
+  hours say it is closed now or will be within 60 minutes. Places with unknown
+  hours stay in.
+- **The place card** shows "Open now" or "Closed now" before the hours, on the
+  region's own clock (`timeZone` in [lib/placeRegions.ts](../lib/placeRegions.ts)).
+- **Liquor service hours** come from BC's licence list
+  ([scripts/places/liquor.ts](../scripts/places/liquor.ts)), are stored apart
+  in `liquorHours`, and are labelled "Liquor service" on the card. They are
+  the hours a place may serve, usually far longer than it opens, so nothing
+  uses them to decide open or closed. The list has addresses but no
+  coordinates: a licence goes to the place at the same street number and
+  street whose name shares the most distinctive words, and to no place when
+  two tie. 358 Victoria places matched.
+- **Data sources page** at `/sources` ([app/sources/page.tsx](../app/sources/page.tsx)),
+  linked from every place card. It sits behind sign-in like the rest of the app.
+
+**Time zones.** The computer's time-zone data puts Vancouver on UTC−7 in
+December 2026, in line with BC's move to permanent daylight time. Code always
+asks for `America/Vancouver` rather than a fixed offset, so it follows
+whatever the data says.
 
 ## 1. Decision in short
 
@@ -229,7 +282,7 @@ liquor service* hours, not opening hours. Label them that way.
 | [City of Victoria](https://opendata.victoria.ca) | 175 parks with amenity flags, 42 courts, 42 fields, 112 fountains, 36 community gardens, washrooms, public art | [OGL-Victoria](https://opendata.victoria.ca/pages/open-data-licence), commercial use allowed | ArcGIS, tested |
 | [District of Saanich](https://opendata-saanich.hub.arcgis.com) | 282 parks, 78 facilities, 1,968 trail segments | OGL-Saanich, commercial use allowed | ArcGIS, tested |
 | [City of Surrey](https://opendata-surrey.hub.arcgis.com) | Outdoor recreation, sport fields, playgrounds, washrooms, dog areas, art, business directory | OGL-Surrey, commercial use allowed | ArcGIS, listed |
-| OSM opening hours, from the [Geofabrik BC extract](https://download.geofabrik.de/north-america/canada/british-columbia.html) | Hours; 30% of our cached OSM places have them | ODbL | Rebuilt daily, 1.25 GB. Extraction not tested |
+| OSM opening hours, from the [Geofabrik BC extract](https://download.geofabrik.de/north-america/canada/british-columbia.html) | Hours; 30% of our cached OSM places have them | ODbL | Rebuilt daily, 1.25 GB. In use since 2026-12-21 for venues and hours: about 15 s to read |
 | [Wikidata](https://www.wikidata.org) / Wikimedia Commons | Landmark photos: 356 items with a photo in Victoria, 1,013 in Metro Vancouver | Wikidata CC0; **each photo has its own licence** | Query service, tested |
 | [BC Transit](https://www.bctransit.com/open-data/) and [TransLink](https://www.translink.ca/about-us/doing-business-with-translink/app-developer-resources/gtfs/gtfs-data) GTFS | Stops and schedules | Custom, revocable, attribution | Downloads respond. TransLink may add terms or fees for commercial apps that charge users |
 
@@ -277,7 +330,7 @@ never create a second copy.
 
 | Type | Owner | May be filled in by |
 |---|---|---|
-| Food, drink, shops, entertainment, gyms | Overture `places` | Liquor hours, OSM hours |
+| Food, drink, shops, entertainment, gyms | Overture `places`, plus the OSM venues Overture lacks (since 2026-12-21; see the licence note in "Why places are missing") | Liquor hours, OSM hours |
 | Parks, courts, fields, playgrounds, dog parks, viewpoints, beaches | OSM via Overture `base` | none |
 | Washrooms, fountains | OSM; the city's own list where it is better (Vancouver) | none |
 | Libraries, schools, campuses | BC government | Overture contact details |
@@ -459,7 +512,7 @@ Events expire, so they need their own table and a daily job.
 |---|---|---|
 | **P1** ✅ dev | Import script, new schema, Victoria from Tier 1 Overture data | Map, picker and AI builder run on imported data; old `placeId` links work |
 | **P2** ✅ dev | Metro Vancouver, monthly job (on, dev only), checks, Overpass retired | A second release imports with only changed rows uploaded |
-| **P3** | OSM venues Overture lacks, OSM hours, liquor hours, Data sources page (city-wide search shipped in P1) | Downtown Victoria has every named OSM venue Rally lists; the AI builder avoids places known to be closed |
+| **P3** ✅ dev | OSM venues Overture lacks, OSM hours, liquor hours, Data sources page (city-wide search shipped in P1) | Downtown Victoria has every named OSM venue Rally lists; the AI builder avoids places known to be closed. Victoria imported 2026-12-21; Metro Vancouver at its next monthly import |
 | **P4** | Vancouver, Victoria, Saanich and Surrey extras; libraries | Each is a config entry plus a field map |
 | **P5** | Next regions; transit; events | A new city opens with a config change only |
 
@@ -468,5 +521,7 @@ Events expire, so they need their own table and a daily job.
 - Is 0.7 the right confidence cut-off? Needs a hand check of about 100 places.
   Start with the Foursquare-only ones: dropping those not updated for a year looks
   safe, and dropping all of them would cost some real places.
-- Who reviews the ODbL reading before commercial launch?
+- Who reviews the ODbL reading before commercial launch? Since 2026-12-21 it
+  also covers venues that mix OpenStreetMap and Overture rows in one city
+  ("Why places are missing").
 - Do we show transit stops at all, given TransLink's commercial terms?

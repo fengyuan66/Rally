@@ -1,6 +1,7 @@
 // Turns raw Overture rows into Rally places, and works out what changed against
 // a deployment. Pure functions only: no network, no files, no Convex.
 import { createHash } from "node:crypto";
+import { formatWeek } from "../../lib/openingHours.ts";
 import {
   CLOSED_NAME,
   OSM_CLASSES,
@@ -8,8 +9,10 @@ import {
   SPORT_LABELS,
   UNNAMED_LABELS,
   UTILITY_PARK,
+  categoryForOsmVenue,
   categoryForOverture,
   iconForOsm,
+  iconForOsmVenue,
   iconForOverture,
 } from "./categories.ts";
 
@@ -58,6 +61,23 @@ export interface OsmRow {
   park: string | null;
 }
 
+/** One OpenStreetMap venue as osm.ts reads it: "node/123", a point, its tags. */
+export interface OsmVenueRow {
+  id: string;
+  lat: number;
+  lng: number;
+  tags: Record<string, string>;
+}
+
+/** One BC liquor licence with its service hours (liquor.ts). */
+export interface LiquorLicence {
+  name: string;
+  street: string;
+  type: string;
+  /** Monday first; null on a day without licensed service. 24-hour "HH:MM". */
+  week: ({ open: string; close: string } | null)[];
+}
+
 export interface Place {
   source: "osm" | "overture";
   sourceId: string;
@@ -70,6 +90,10 @@ export interface Place {
   address?: string;
   website?: string;
   phone?: string;
+  /** OpenStreetMap `opening_hours` syntax, from OpenStreetMap only. */
+  openingHours?: string;
+  /** Licensed liquor service hours, same syntax, from the BC licence list. Not opening hours. */
+  liquorHours?: string;
   license: string;
   rank: number;
   hash: string;
@@ -158,6 +182,13 @@ function finish(place: Omit<Place, "hash">): Place {
   };
   const hash = createHash("sha1").update(JSON.stringify(rounded)).digest("hex").slice(0, 16);
   return { ...rounded, hash };
+}
+
+/** The same place with some fields changed, and its fingerprint redone. */
+function refinish(place: Place, changes: Partial<Omit<Place, "hash">>): Place {
+  const rest: Omit<Place, "hash"> & { hash?: string } = { ...place, ...changes };
+  delete rest.hash;
+  return finish(rest);
 }
 
 export function placesFromOverture(
@@ -325,6 +356,187 @@ export function placesFromOsm(input: OsmRow[]): Place[] {
     }
   }
   return places;
+}
+
+// ---------------------------------------------------------------- OSM venues
+
+/** How far an OSM venue may sit from the Overture record of the same place. */
+const VENUE_MATCH_METERS = 150;
+/** A short name ("Glo") only matches a longer one this close. */
+const SHORT_NAME_METERS = 50;
+
+/** "Glo" and "Glo Restaurant & Lounge", "Caffè Fantastico" and "Caffe Fantastico". */
+function sameName(a: string, b: string, meters: number): boolean {
+  const x = normalizeName(a);
+  const y = normalizeName(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  const shorter = Math.min(x.length, y.length);
+  return (x.includes(y) || y.includes(x)) && (shorter >= 5 || (shorter >= 3 && meters <= SHORT_NAME_METERS));
+}
+
+function osmVenueRank(tags: Record<string, string>): number {
+  return (
+    40 +
+    (tags.website || tags["contact:website"] ? 5 : 0) +
+    (tags.phone || tags["contact:phone"] ? 5 : 0) +
+    (tags.opening_hours ? 5 : 0)
+  );
+}
+
+/**
+ * Adds the OpenStreetMap venues Overture lacks, and gives Overture places the
+ * opening hours OpenStreetMap has for them. Overture still owns a place both
+ * sources know. Returns the ids of the added venues.
+ */
+export function mergeOsmVenues(
+  overture: Place[],
+  venues: OsmVenueRow[],
+): { places: Place[]; venueIds: Set<string>; hoursFilled: number } {
+  const grid = new Grid<Point & { index: number }>();
+  overture.forEach((place, index) => grid.add({ lat: place.lat, lng: place.lng, index }));
+  const hours = new Map<number, string>();
+  const added: Omit<Place, "hash">[] = [];
+  const addedGrid = new Grid<Point & { key: string }>();
+
+  // Lowest id first, so the same twin wins every month.
+  const sorted = [...venues].sort((a, b) => a.id.localeCompare(b.id, "en", { numeric: true }));
+  for (const venue of sorted) {
+    const { tags } = venue;
+    const category = categoryForOsmVenue(tags);
+    const name = tags.name?.trim();
+    if (!category || !name || CLOSED_NAME.test(name)) continue;
+    if (["private", "no", "customers"].includes(tags.access ?? "")) continue;
+
+    const twin = grid
+      .near(venue, VENUE_MATCH_METERS)
+      .map((cell) => ({ index: cell.index, meters: metersBetween(venue, cell) }))
+      .filter(({ index, meters }) => sameName(name, overture[index].name, meters))
+      .sort((a, b) => a.meters - b.meters)[0];
+    if (twin) {
+      if (tags.opening_hours && !hours.has(twin.index)) hours.set(twin.index, tags.opening_hours);
+      continue;
+    }
+
+    // A place mapped twice in OSM, as a point and as a building.
+    const key = normalizeName(name);
+    if (addedGrid.near(venue, DUPLICATE_METERS).some((other) => other.key === key)) continue;
+    addedGrid.add({ lat: venue.lat, lng: venue.lng, key });
+    const street = [tags["addr:housenumber"], tags["addr:street"]].filter(Boolean).join(" ");
+    const website = tags.website ?? tags["contact:website"];
+    added.push({
+      source: "osm",
+      sourceId: venue.id,
+      name,
+      category,
+      icon: iconForOsmVenue(tags),
+      lat: venue.lat,
+      lng: venue.lng,
+      address: [street, tags["addr:city"]].filter(Boolean).join(", ") || undefined,
+      website: website && /^https?:\/\//i.test(website) ? website : undefined,
+      phone: tags.phone ?? tags["contact:phone"],
+      openingHours: tags.opening_hours,
+      license: "ODbL-1.0",
+      rank: osmVenueRank(tags),
+    });
+  }
+
+  const places = overture.map((place, index) => {
+    const openingHours = hours.get(index);
+    if (!openingHours || place.openingHours === openingHours) return place;
+    return refinish(place, { openingHours });
+  });
+  return {
+    places: [...places, ...added.map(finish)],
+    venueIds: new Set(added.map((place) => place.sourceId)),
+    hoursFilled: hours.size,
+  };
+}
+
+// ---------------------------------------------------------------- liquor hours
+
+const LIQUOR_CATEGORIES = new Set(["restaurant", "cafe", "fast_food", "bar", "nightlife", "cinema", "venue", "games", "sports", "culture"]);
+/** Words that say what a place is, not which one it is. */
+const GENERIC_WORDS = new Set(
+  "the and restaurant restaurants cafe bar grill pub lounge bistro kitchen house inn hotel eatery cuisine company ltd inc co victoria vancouver".split(" "),
+);
+const DIRECTIONS: Record<string, string> = { east: "e", west: "w", north: "n", south: "s" };
+
+/** "280 - 2950 DOUGLAS ST" and "2950 Douglas Street, Saanich" both give "2950 douglas". */
+export function streetKey(address: string | undefined): string | null {
+  if (!address) return null;
+  const street = address
+    .split(",")[0]
+    .toLowerCase()
+    .replace(/#\s*\w+|\b(unit|suite|ste)\s*\w+/g, " ")
+    // "1-407 Alder Ave": the unit comes first, then the street number.
+    .replace(/^\s*\w+\s*-\s*(\d+)/, "$1")
+    .trim();
+  const match = /^(\d+)[a-z]?\s+(.+)$/.exec(street);
+  if (!match) return null;
+  const words = match[2].split(/[^a-z0-9]+/).filter(Boolean).map((word) => DIRECTIONS[word] ?? word);
+  const name = words.find((word) => !["e", "w", "n", "s"].includes(word)) ?? words[0];
+  return name ? `${match[1]} ${name}` : null;
+}
+
+function nameWords(name: string): Set<string> {
+  return new Set(
+    name
+      .normalize("NFKD")
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((word) => word.length >= 3 && !GENERIC_WORDS.has(word)),
+  );
+}
+
+/** Drops the licence number the list puts in names: "Floyd's Diner (041870)". */
+export function licenceName(name: string): string {
+  return name.replace(/\(\d+\)|\{[^}]*\}|^\d{5,}\s+/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Gives places their licensed liquor service hours. The list has addresses but
+ * no coordinates, so a licence goes to the place at the same street address
+ * whose name shares a distinctive word with it.
+ */
+export function applyLiquorHours(places: Place[], licences: LiquorLicence[]): { places: Place[]; matched: number } {
+  const byStreet = new Map<string, { index: number; words: Set<string> }[]>();
+  places.forEach((place, index) => {
+    if (!LIQUOR_CATEGORIES.has(place.category)) return;
+    const key = streetKey(place.address);
+    if (!key) return;
+    const list = byStreet.get(key) ?? [];
+    list.push({ index, words: nameWords(place.name) });
+    byStreet.set(key, list);
+  });
+
+  const hours = new Map<number, string>();
+  for (const licence of licences) {
+    const key = streetKey(licence.street);
+    const text = formatWeek(licence.week);
+    if (!key || !text) continue;
+    const name = licenceName(licence.name);
+    const words = nameWords(name);
+    const scored = (byStreet.get(key) ?? [])
+      .map((candidate) => ({
+        index: candidate.index,
+        score:
+          [...words].filter((word) => candidate.words.has(word)).length +
+          (sameName(name, places[candidate.index].name, 0) ? 10 : 0),
+      }))
+      .filter(({ score }) => score > 0)
+      .sort((a, b) => b.score - a.score);
+    // Two places at one address that match equally well: too unsure to pick.
+    const [best, next] = scored;
+    if (best && (!next || best.score > next.score) && !hours.has(best.index)) hours.set(best.index, text);
+  }
+
+  const result = places.map((place, index) => {
+    const liquorHours = hours.get(index);
+    if (place.liquorHours === liquorHours) return place;
+    return refinish(place, { liquorHours });
+  });
+  return { places: result, matched: hours.size };
 }
 
 /**

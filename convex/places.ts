@@ -83,6 +83,7 @@ export const inView = query({
         website: p.website,
         phone: p.phone,
         openingHours: p.openingHours,
+        liquorHours: p.liquorHours,
       }));
   },
 });
