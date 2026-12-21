@@ -1,8 +1,8 @@
 # Places data: sources, import, refresh, expansion
 
-**Status (2026-12-19): phases 1 and 2 are built, on the dev deployment only.**
+**Status (2026-12-20): phases 1 and 2 are built, on the dev deployment only.**
 Greater Victoria (5,545 places) and Metro Vancouver (30,202) are imported, and
-live Overpass lookups are gone. Production has no places at all. The monthly job
+live Overpass lookups are gone. Production has no places at all, and stays empty until the dev data is right (see "Why places are missing"). The monthly job
 is on: its first run on GitHub, started by hand, passed on 2026-12-19
 (section 5). Phases 3 to 5 are still a plan. Sub-document of [plan.md](plan.md)
 and [map.md](map.md).
@@ -111,6 +111,48 @@ is rough, so treat the counts as a guide.
 
 MapTiler's terms forbid extracting its map content, but there is no need:
 the same OpenStreetMap data is free to download directly.
+
+### Why places are missing, and the fix (diagnosed 2026-12-20, not built)
+
+**This must be fixed before launch.** The data works, but users will notice
+real places they cannot select. Production stays empty until dev is right
+(decided 2026-12-20).
+
+**The rule (decided 2026-12-20): report what is there, like Google Maps.** A
+place is listed because it exists, not because Rally thinks it suits a
+hangout. Which places the AI builder *suggests* can still be narrower, but the
+map and the place picker should not hide real places.
+
+Checked against every named OpenStreetMap venue (food, drink, shops, culture,
+fitness, parks) in downtown Victoria, about 4 km by 5.5 km, release
+`2026-12-16.0`, matching by similar name within 150 m:
+
+| Why it is missing | Venues | Mostly |
+|---|---|---|
+| Already in Rally | 450 | |
+| **Overture has it, but our category list leaves it out** | 420 | 371 shops of every kind (clothes, grocery, beauty, hardware). Also venues Overture files under odd categories: Belfry Theatre as "theatrical production", JBI Pub and Swans as "resort", Colonial Cafe as "caterer" |
+| **Not in Overture at all** | 344 | 156 shops, about 85 food and drink (59 restaurants, 14 cafes), the central library branch, community centres. The 57 parks here are probably a false alarm: parks come from the OpenStreetMap half, which this check did not read |
+| Below the 0.7 confidence cut-off | 11 | Lowering the cut-off would not help |
+
+So the cut-off is not the problem. Two things are:
+
+1. **Our category list is too narrow** for the rule above. Most of the shops
+   are already in the Overture file we download; the list in
+   `scripts/places/categories.ts` drops them. Shops are a larger data
+   question (which icons, how the map stays readable, what the AI builder
+   offers) and are **parked for now** (2026-12-20).
+2. **Overture misses real places**, about a quarter of downtown, including
+   restaurants and cafes. The fix is to read OpenStreetMap's venues directly,
+   from the Geofabrik BC extract (Tier 2 below), and add the ones Overture
+   lacks. Where both have a place, keep Overture's record but let
+   OpenStreetMap's type fix an odd category (the theatre and pubs above). The
+   same extract carries opening hours, which phase 3 needs anyway, so this
+   fits into phase 3. DuckDB, which the import already uses, reads the file
+   (`ST_ReadOSM`). OpenStreetMap data is ODbL, the same as the parks half.
+
+The check script was a one-off and is not in the repo. To repeat it: OSM
+venues from Overpass for the box, all Overture places in the same box with no
+filters, then the import's own filters and `placesFromOverture`.
 
 ## 1. Decision in short
 
@@ -417,7 +459,7 @@ Events expire, so they need their own table and a daily job.
 |---|---|---|
 | **P1** ✅ dev | Import script, new schema, Victoria from Tier 1 Overture data | Map, picker and AI builder run on imported data; old `placeId` links work |
 | **P2** ✅ dev | Metro Vancouver, monthly job (on, dev only), checks, Overpass retired | A second release imports with only changed rows uploaded |
-| **P3** | Liquor hours, OSM hours, Data sources page (city-wide search shipped in P1) | The AI builder avoids places known to be closed |
+| **P3** | OSM venues Overture lacks, OSM hours, liquor hours, Data sources page (city-wide search shipped in P1) | Downtown Victoria has every named OSM venue Rally lists; the AI builder avoids places known to be closed |
 | **P4** | Vancouver, Victoria, Saanich and Surrey extras; libraries | Each is a config entry plus a field map |
 | **P5** | Next regions; transit; events | A new city opens with a config change only |
 

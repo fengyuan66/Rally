@@ -47,7 +47,7 @@ the summary:
   meeting place + ENTER/EXIT points with green/red halos) ✅. CM5 polish is the
   remaining open phase.
 - **Places data (`places-data.md`):** 🚧 phases 1 and 2 of 5 built (2026-12-19),
-  on the dev deployment only. Victoria and Metro Vancouver run on a bulk import.
+  on the dev deployment only. Victoria and Metro Vancouver run on a bulk import. About a quarter of real downtown venues are still missing (diagnosed 2026-12-20); production waits until that is fixed.
   Live OpenStreetMap lookups are gone, so other cities get no new places. The
   monthly job is on, for dev only.
 
