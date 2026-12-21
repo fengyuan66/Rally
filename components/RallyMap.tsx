@@ -6,10 +6,14 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { PLACE_CATEGORY_COLORS, PLACE_FALLBACK_COLOR, categoryById } from "@/lib/places";
 import type { Bounds } from "@/lib/placeTiles";
 
-// A neutral initial view while the browser asks for location permission. This
-// is deliberately not a city-specific fallback: an approximate map view must
+// The neutral view for someone whose location we don't have. This is
+// deliberately not a city-specific fallback: an approximate map view must
 // never be presented as the user's location.
 export const INITIAL_MAP_CENTER = { lat: 20, lng: 0 };
+const USER_ZOOM = 15;
+// How long to hold the first map download for a location. Long enough for a
+// normal fix, short enough that an unanswered permission prompt still gets a map.
+const LOCATION_WAIT_MS = 3_000;
 
 export interface StatusPin {
   id: string;
@@ -901,12 +905,25 @@ export default function RallyMap({
 
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style,
+      // No style yet: `startMap` below adds it once we know where to open.
       center: [INITIAL_MAP_CENTER.lng, INITIAL_MAP_CENTER.lat],
       zoom: 2,
     });
     map.addControl(new maplibregl.NavigationControl(), "top-right");
     mapRef.current = map;
+
+    // MapTiler bills per tile, and flying from the world view to the user used
+    // to load every zoom level on the way (about 60% of a visit's tiles). So
+    // nothing downloads until the first location fix, a refusal, or a timeout.
+    let mapStarted = false;
+    const startMap = () => {
+      if (mapStarted) return;
+      mapStarted = true;
+      clearTimeout(locationWaitTimer);
+      map.setStyle(style);
+    };
+    const locationWaitTimer = setTimeout(startMap, LOCATION_WAIT_MS);
+
     // The Notion room lets its sidebar grow and shrink. Keep MapLibre's
     // canvas aligned with the remaining map pane whenever that happens.
     const resizeObserver = new ResizeObserver(() => map.resize());
@@ -1396,8 +1413,10 @@ export default function RallyMap({
               // keep the blue pin accurate without stealing a map view the
               // person has panned to deliberately.
               if (!hasLocated) {
-                map.easeTo({ center: [longitude, latitude], zoom: 15 });
+                // A jump, not a flight: see `startMap`.
+                map.jumpTo({ center: [longitude, latitude], zoom: USER_ZOOM });
                 hasLocated = true;
+                startMap();
               }
               placeYouMarker(latitude, longitude);
               const movedMeters = lastReportedLocation
@@ -1412,12 +1431,16 @@ export default function RallyMap({
               // Do not substitute Victoria (or any other city) for a denied
               // location. Retain a previously good GPS fix if one exists.
               if (!hasLocated) onLocateRef.current(null);
+              startMap();
             },
             { enableHighAccuracy: true, maximumAge: 15_000, timeout: 10_000 },
           )
         : null;
 
-    if (geolocationWatchId === null) onLocateRef.current(null);
+    if (geolocationWatchId === null) {
+      onLocateRef.current(null);
+      startMap();
+    }
 
     // Enter finalizes a click-to-draw path (mirrors the dblclick handler
     // above); Escape cancels whatever tool is mid-stroke.
@@ -1431,6 +1454,7 @@ export default function RallyMap({
     window.addEventListener("keydown", handleKeydown);
 
     return () => {
+      clearTimeout(locationWaitTimer);
       mapLoadedRef.current = false;
       placePopupRef.current?.remove();
       placePopupRef.current = null;

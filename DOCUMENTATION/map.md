@@ -12,6 +12,23 @@ Web MVP first. Mobile (React Native) is a later phase.
 - **Realtime sync (presence, Notion state):** Convex — reactive tables for statuses, Notions, and room state. "Who's active nearby" starts as a plain query (active-flag filter + bounding box) over a `statuses` table, not the `@convex-dev/presence` component — that component is a later upgrade once a bounding-box scan is measurably too slow. Same reasoning for `@convex-dev/geospatial` (also still beta): add it when it's needed, not by default. See [plan.md](plan.md) §6.
 - **Routing/ETA:** openrouteservice foot-walking directions (`convex/walking.ts`). Results are cached in Convex (`walkingRoutes` table) keyed by the waypoint list quantized to a ~35m grid, with a 7-day TTL, so re-selecting a Notion (or several nearby users selecting the same one) reuses one provider call instead of re-billing per tap. Google Directions / Mapbox Directions stay the upgrade; only the fetch layer would change, not the cache.
 
+## Map tiles: limits and options (checked 2026-12-20)
+
+MapTiler bills Rally per tile, because we use MapLibre rather than MapTiler's own SDK. The free plan gives 100,000 requests a month, is for non-commercial use, and pauses the map when it runs out. The paid plan is $30 a month for 500,000, then $0.15 per 1,000.
+
+Measured in the app's opening sequence at Victoria, before and after removing the opening fly-in:
+
+| Tiles | Laptop (1440x900) | Phone (390x800) |
+|---|---|---|
+| Opening, flying in from the world view (old) | 125 | 59 |
+| Opening, straight at the user (now) | 8 | 4 |
+| Five pans and two zooms | 73 | 29 |
+
+The map downloads nothing until the first location fix, a refusal, or 3 seconds (`startMap` in `components/RallyMap.tsx`). Keep it that way: animated zooms across many levels are the expensive thing.
+
+- **Caching MapTiler's tiles:** only in each user's own browser or app. Its [terms](https://www.maptiler.com/cloud/terms/) prohibit server-side caches, bulk downloads, and export; a proxy needs their approval. Stadia Maps restricts proxying and bulk caching too.
+- **Hosting our own:** allowed with OpenStreetMap-based data such as Protomaps. Street detail to zoom 15 is about 66 MB for Metro Vancouver and 14 MB for Victoria (added up from the 2026-12-20 world file's index, 140 GB in all). It is a static file, so it needs storage and a CDN, not a map server. The look has to be our own style or an openly licensed one, not a copy of MapTiler's.
+
 ## Map elements (must support all three flows: CONNECT, DISCOVER, RALLY)
 - Base layer (light/dark, branded style)
 - Active-user presence layer, clustered

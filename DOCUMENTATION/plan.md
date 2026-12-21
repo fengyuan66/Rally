@@ -210,7 +210,7 @@ These decisions are made. Do not revisit them without a reason recorded here.
 | Styling | Tailwind CSS | |
 | Backend and realtime | Convex | Reactive queries give the live map and the live room for free. |
 | Map renderer | MapLibre GL JS | Free fork of Mapbox GL JS. See [map.md](map.md). |
-| Map tiles | MapTiler | Free tier. Style URL plus a public key. |
+| Map tiles | MapTiler | Free tier: 100,000 tiles a month, non-commercial. Style URL plus a public key. Limits and alternatives are in [map.md](map.md). |
 | AI | GMI Cloud | OpenAI-compatible. `https://api.gmi-serving.com/v1/chat/completions`. |
 
 **Deferred on purpose.** The app does not use the `@convex-dev/geospatial` component or the `@convex-dev/presence` component yet. At MVP scale — hundreds of active users in one area — a plain latitude/longitude filter and a `lastSeenAt` timestamp do the same job with less setup. The geospatial component is also still in beta. Add these components when a real query gets slow, not before.
