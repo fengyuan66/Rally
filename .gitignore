@@ -29,3 +29,6 @@ npm-debug.log*
 next-env.d.ts
 .eslintcache
 *.tsbuildinfo
+
+# localmap-rendersaver experiment: map files made by scripts/localmap/extract.ts
+/public/localmap/

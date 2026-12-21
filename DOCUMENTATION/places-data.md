@@ -88,6 +88,30 @@ before this change have no map tile, so the map cannot see them until it runs.
 - **A few oddities remain**, all mislabelled at the source: a chiropractor filed
   as a cinema, little free libraries, private career colleges as study spots.
 
+### Our places against the map's own places (2026-12-20)
+
+The icons on MapTiler's map come from OpenStreetMap, while most of our places
+come from Overture. So the map can show a place that Rally cannot select, and
+the other way round. Compared in about 4 km by 4 km of downtown Victoria, using
+the OpenStreetMap places in Protomaps' 2026-12-20 build (the same data MapTiler
+draws) and matching by similar name within 80 m:
+
+| | Count |
+|---|---|
+| Named OpenStreetMap venues (food, drink, shops, culture, parks) | 1,029 |
+| ...that we also have, at the same spot | 737 |
+| ...that we have, but more than 80 m away | 27 |
+| ...that we lack: mostly clothes shops, restaurants, beauty, convenience stores and supermarkets | 265 |
+| Our places | 1,651 |
+| ...with no OpenStreetMap match: 834 from Overture, mostly restaurants, sports, cafes and bars | 937 |
+
+Real, well-known places are among the missing (Floyd's Diner, Save-On-Foods,
+Fol Épi). Some Overture-only places look closed or mislabelled. Name matching
+is rough, so treat the counts as a guide.
+
+MapTiler's terms forbid extracting its map content, but there is no need:
+the same OpenStreetMap data is free to download directly.
+
 ## 1. Decision in short
 
 1. **Overture Maps is the backbone.** One free monthly release supplies both

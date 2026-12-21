@@ -157,6 +157,9 @@ export default defineSchema({
     sourceId: v.string(),
     name: v.string(),
     category: v.string(),
+    // A finer map icon than the category's (public/place-icons), set by the
+    // import from the source's own type, e.g. pizza or tennis.
+    icon: v.optional(v.string()),
     lat: v.number(),
     lng: v.number(),
     address: v.optional(v.string()),
@@ -201,6 +204,7 @@ export default defineSchema({
         sourceId: v.string(),
         name: v.string(),
         category: v.string(),
+        icon: v.optional(v.string()),
         lat: v.number(),
         lng: v.number(),
         address: v.optional(v.string()),

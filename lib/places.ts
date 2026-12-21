@@ -7,6 +7,11 @@ export interface PlaceCategory {
   id: string;
   label: string;
   emoji: string;
+  // Map marker: public/place-icons/day/<icon>.svg (night/ for a dark map),
+  // from the Rally place-icon pack; its icons.json lists every icon. The pack
+  // is finer than these categories (pizza, ramen...), but a place only keeps
+  // its category, so each category borrows its broadest icon.
+  icon: string;
   // Which mood chips this category is a sensible answer for. "surprise"
   // is deliberately absent everywhere — it means "all categories".
   moods: MoodId[];
@@ -16,31 +21,31 @@ export interface PlaceCategory {
 }
 
 export const PLACE_CATEGORIES: PlaceCategory[] = [
-  { id: "cafe", label: "cafe", emoji: "☕", moods: ["food", "productive"] },
-  { id: "restaurant", label: "restaurant", emoji: "🍽️", moods: ["food"] },
-  { id: "fast_food", label: "quick bite", emoji: "🍟", moods: ["food"] },
-  { id: "bakery", label: "bakery", emoji: "🥐", moods: ["food"] },
-  { id: "ice_cream", label: "ice cream", emoji: "🍦", moods: ["food"] },
-  { id: "bar", label: "bar", emoji: "🍻", moods: ["food", "chaotic"] },
-  { id: "market", label: "market", emoji: "🧺", moods: ["food", "chaotic"] },
-  { id: "park", label: "park", emoji: "🌳", moods: ["active", "productive"] },
-  { id: "sports", label: "sports spot", emoji: "🏀", moods: ["active"] },
-  { id: "viewpoint", label: "viewpoint", emoji: "🌅", moods: ["active"] },
-  { id: "games", label: "games", emoji: "🎳", moods: ["chaotic", "active"] },
-  { id: "nightlife", label: "nightlife", emoji: "🎧", moods: ["chaotic"] },
-  { id: "cinema", label: "cinema", emoji: "🎬", moods: ["chaotic"] },
-  { id: "library", label: "library", emoji: "📚", moods: ["productive"] },
-  { id: "study", label: "study spot", emoji: "🧑‍💻", moods: ["productive"] },
-  { id: "culture", label: "culture", emoji: "🖼️", moods: ["productive", "chaotic"] },
-  { id: "landmark", label: "landmark", emoji: "🏛️", moods: [] },
-  { id: "beach", label: "beach", emoji: "🏖️", moods: ["active"] },
-  { id: "dog_park", label: "dog park", emoji: "🐕", moods: ["active"] },
-  { id: "playground", label: "playground", emoji: "🛝", moods: [] },
-  { id: "shop", label: "fun shop", emoji: "🛍️", moods: ["chaotic"] },
-  { id: "venue", label: "event venue", emoji: "🎤", moods: ["chaotic"] },
-  { id: "community", label: "community centre", emoji: "🏘️", moods: ["active", "productive"] },
-  { id: "washroom", label: "washroom", emoji: "🚻", moods: [], amenity: true },
-  { id: "drinking_water", label: "drinking water", emoji: "🚰", moods: [], amenity: true },
+  { id: "cafe", label: "cafe", emoji: "☕", icon: "cafe", moods: ["food", "productive"] },
+  { id: "restaurant", label: "restaurant", emoji: "🍽️", icon: "restaurant", moods: ["food"] },
+  { id: "fast_food", label: "quick bite", emoji: "🍟", icon: "quick-bite", moods: ["food"] },
+  { id: "bakery", label: "bakery", emoji: "🥐", icon: "bakery", moods: ["food"] },
+  { id: "ice_cream", label: "ice cream", emoji: "🍦", icon: "ice-cream", moods: ["food"] },
+  { id: "bar", label: "bar", emoji: "🍻", icon: "bar", moods: ["food", "chaotic"] },
+  { id: "market", label: "market", emoji: "🧺", icon: "market", moods: ["food", "chaotic"] },
+  { id: "park", label: "park", emoji: "🌳", icon: "park", moods: ["active", "productive"] },
+  { id: "sports", label: "sports spot", emoji: "🏀", icon: "basketball", moods: ["active"] },
+  { id: "viewpoint", label: "viewpoint", emoji: "🌅", icon: "viewpoint", moods: ["active"] },
+  { id: "games", label: "games", emoji: "🎳", icon: "bowling", moods: ["chaotic", "active"] },
+  { id: "nightlife", label: "nightlife", emoji: "🎧", icon: "nightclub", moods: ["chaotic"] },
+  { id: "cinema", label: "cinema", emoji: "🎬", icon: "cinema", moods: ["chaotic"] },
+  { id: "library", label: "library", emoji: "📚", icon: "library", moods: ["productive"] },
+  { id: "study", label: "study spot", emoji: "🧑‍💻", icon: "university", moods: ["productive"] },
+  { id: "culture", label: "culture", emoji: "🖼️", icon: "art-gallery", moods: ["productive", "chaotic"] },
+  { id: "landmark", label: "landmark", emoji: "🏛️", icon: "monument", moods: [] },
+  { id: "beach", label: "beach", emoji: "🏖️", icon: "beach", moods: ["active"] },
+  { id: "dog_park", label: "dog park", emoji: "🐕", icon: "dog-park", moods: ["active"] },
+  { id: "playground", label: "playground", emoji: "🛝", icon: "playground", moods: [] },
+  { id: "shop", label: "fun shop", emoji: "🛍️", icon: "mall", moods: ["chaotic"] },
+  { id: "venue", label: "event venue", emoji: "🎤", icon: "event-venue", moods: ["chaotic"] },
+  { id: "community", label: "community centre", emoji: "🏘️", icon: "community-centre", moods: ["active", "productive"] },
+  { id: "washroom", label: "washroom", emoji: "🚻", icon: "washroom", moods: [], amenity: true },
+  { id: "drinking_water", label: "drinking water", emoji: "🚰", icon: "drinking-fountain", moods: [], amenity: true },
 ];
 
 // Dot colors for the map's place layer, grouped by feel: warm for food,

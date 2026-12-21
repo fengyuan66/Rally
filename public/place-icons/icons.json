@@ -1,0 +1,1342 @@
+[
+ {
+  "id": "restaurant",
+  "name": "Restaurant",
+  "category": "eat",
+  "categoryName": "Eat",
+  "shape": "place",
+  "day": "#c94e0c",
+  "night": "#f49665",
+  "hasPlaceData": true
+ },
+ {
+  "id": "quick-bite",
+  "name": "Quick bite",
+  "category": "eat",
+  "categoryName": "Eat",
+  "shape": "place",
+  "day": "#c94e0c",
+  "night": "#f49665",
+  "hasPlaceData": true
+ },
+ {
+  "id": "sandwich",
+  "name": "Sandwich",
+  "category": "eat",
+  "categoryName": "Eat",
+  "shape": "place",
+  "day": "#c94e0c",
+  "night": "#f49665",
+  "hasPlaceData": true
+ },
+ {
+  "id": "deli",
+  "name": "Deli",
+  "category": "eat",
+  "categoryName": "Eat",
+  "shape": "place",
+  "day": "#c94e0c",
+  "night": "#f49665",
+  "hasPlaceData": true
+ },
+ {
+  "id": "food-truck",
+  "name": "Food truck",
+  "category": "eat",
+  "categoryName": "Eat",
+  "shape": "place",
+  "day": "#c94e0c",
+  "night": "#f49665",
+  "hasPlaceData": true
+ },
+ {
+  "id": "food-court",
+  "name": "Food court",
+  "category": "eat",
+  "categoryName": "Eat",
+  "shape": "place",
+  "day": "#c94e0c",
+  "night": "#f49665",
+  "hasPlaceData": true
+ },
+ {
+  "id": "bakery",
+  "name": "Bakery",
+  "category": "eat",
+  "categoryName": "Eat",
+  "shape": "place",
+  "day": "#c94e0c",
+  "night": "#f49665",
+  "hasPlaceData": true
+ },
+ {
+  "id": "bagel",
+  "name": "Bagel",
+  "category": "eat",
+  "categoryName": "Eat",
+  "shape": "place",
+  "day": "#c94e0c",
+  "night": "#f49665",
+  "hasPlaceData": true
+ },
+ {
+  "id": "donut",
+  "name": "Donut",
+  "category": "eat",
+  "categoryName": "Eat",
+  "shape": "place",
+  "day": "#c94e0c",
+  "night": "#f49665",
+  "hasPlaceData": true
+ },
+ {
+  "id": "dessert",
+  "name": "Dessert",
+  "category": "eat",
+  "categoryName": "Eat",
+  "shape": "place",
+  "day": "#c94e0c",
+  "night": "#f49665",
+  "hasPlaceData": true
+ },
+ {
+  "id": "candy",
+  "name": "Candy",
+  "category": "eat",
+  "categoryName": "Eat",
+  "shape": "place",
+  "day": "#c94e0c",
+  "night": "#f49665",
+  "hasPlaceData": true
+ },
+ {
+  "id": "ice-cream",
+  "name": "Ice cream",
+  "category": "eat",
+  "categoryName": "Eat",
+  "shape": "place",
+  "day": "#c94e0c",
+  "night": "#f49665",
+  "hasPlaceData": true
+ },
+ {
+  "id": "market",
+  "name": "Market",
+  "category": "eat",
+  "categoryName": "Eat",
+  "shape": "place",
+  "day": "#c94e0c",
+  "night": "#f49665",
+  "hasPlaceData": true
+ },
+ {
+  "id": "flea-market",
+  "name": "Flea market",
+  "category": "eat",
+  "categoryName": "Eat",
+  "shape": "place",
+  "day": "#c94e0c",
+  "night": "#f49665",
+  "hasPlaceData": true
+ },
+ {
+  "id": "farmers-market",
+  "name": "Farmers’ market",
+  "category": "eat",
+  "categoryName": "Eat",
+  "shape": "place",
+  "day": "#c94e0c",
+  "night": "#f49665",
+  "hasPlaceData": false
+ },
+ {
+  "id": "pizza",
+  "name": "Pizza",
+  "category": "eat",
+  "categoryName": "Eat",
+  "shape": "place",
+  "day": "#c94e0c",
+  "night": "#f49665",
+  "hasPlaceData": true
+ },
+ {
+  "id": "burger",
+  "name": "Burger",
+  "category": "eat",
+  "categoryName": "Eat",
+  "shape": "place",
+  "day": "#c94e0c",
+  "night": "#f49665",
+  "hasPlaceData": true
+ },
+ {
+  "id": "sushi",
+  "name": "Sushi",
+  "category": "eat",
+  "categoryName": "Eat",
+  "shape": "place",
+  "day": "#c94e0c",
+  "night": "#f49665",
+  "hasPlaceData": true
+ },
+ {
+  "id": "ramen",
+  "name": "Ramen and noodles",
+  "category": "eat",
+  "categoryName": "Eat",
+  "shape": "place",
+  "day": "#c94e0c",
+  "night": "#f49665",
+  "hasPlaceData": true
+ },
+ {
+  "id": "dumplings",
+  "name": "Dumplings and dim sum",
+  "category": "eat",
+  "categoryName": "Eat",
+  "shape": "place",
+  "day": "#c94e0c",
+  "night": "#f49665",
+  "hasPlaceData": true
+ },
+ {
+  "id": "tacos",
+  "name": "Tacos",
+  "category": "eat",
+  "categoryName": "Eat",
+  "shape": "place",
+  "day": "#c94e0c",
+  "night": "#f49665",
+  "hasPlaceData": true
+ },
+ {
+  "id": "korean-bbq",
+  "name": "Korean BBQ",
+  "category": "eat",
+  "categoryName": "Eat",
+  "shape": "place",
+  "day": "#c94e0c",
+  "night": "#f49665",
+  "hasPlaceData": true
+ },
+ {
+  "id": "indian",
+  "name": "Indian",
+  "category": "eat",
+  "categoryName": "Eat",
+  "shape": "place",
+  "day": "#c94e0c",
+  "night": "#f49665",
+  "hasPlaceData": true
+ },
+ {
+  "id": "pho",
+  "name": "Pho",
+  "category": "eat",
+  "categoryName": "Eat",
+  "shape": "place",
+  "day": "#c94e0c",
+  "night": "#f49665",
+  "hasPlaceData": true
+ },
+ {
+  "id": "thai",
+  "name": "Thai",
+  "category": "eat",
+  "categoryName": "Eat",
+  "shape": "place",
+  "day": "#c94e0c",
+  "night": "#f49665",
+  "hasPlaceData": true
+ },
+ {
+  "id": "brunch",
+  "name": "Brunch",
+  "category": "eat",
+  "categoryName": "Eat",
+  "shape": "place",
+  "day": "#c94e0c",
+  "night": "#f49665",
+  "hasPlaceData": true
+ },
+ {
+  "id": "vegan",
+  "name": "Vegan",
+  "category": "eat",
+  "categoryName": "Eat",
+  "shape": "place",
+  "day": "#c94e0c",
+  "night": "#f49665",
+  "hasPlaceData": true
+ },
+ {
+  "id": "seafood",
+  "name": "Seafood",
+  "category": "eat",
+  "categoryName": "Eat",
+  "shape": "place",
+  "day": "#c94e0c",
+  "night": "#f49665",
+  "hasPlaceData": true
+ },
+ {
+  "id": "cafe",
+  "name": "Café",
+  "category": "drink",
+  "categoryName": "Drink",
+  "shape": "place",
+  "day": "#723d20",
+  "night": "#c8997b",
+  "hasPlaceData": true
+ },
+ {
+  "id": "bubble-tea",
+  "name": "Bubble tea",
+  "category": "drink",
+  "categoryName": "Drink",
+  "shape": "place",
+  "day": "#723d20",
+  "night": "#c8997b",
+  "hasPlaceData": true
+ },
+ {
+  "id": "tea-house",
+  "name": "Tea house",
+  "category": "drink",
+  "categoryName": "Drink",
+  "shape": "place",
+  "day": "#723d20",
+  "night": "#c8997b",
+  "hasPlaceData": true
+ },
+ {
+  "id": "juice",
+  "name": "Juice and smoothies",
+  "category": "drink",
+  "categoryName": "Drink",
+  "shape": "place",
+  "day": "#723d20",
+  "night": "#c8997b",
+  "hasPlaceData": true
+ },
+ {
+  "id": "bar",
+  "name": "Bar",
+  "category": "drink",
+  "categoryName": "Drink",
+  "shape": "place",
+  "day": "#723d20",
+  "night": "#c8997b",
+  "hasPlaceData": true
+ },
+ {
+  "id": "gastropub",
+  "name": "Gastropub",
+  "category": "drink",
+  "categoryName": "Drink",
+  "shape": "place",
+  "day": "#723d20",
+  "night": "#c8997b",
+  "hasPlaceData": true
+ },
+ {
+  "id": "pub",
+  "name": "Pub",
+  "category": "drink",
+  "categoryName": "Drink",
+  "shape": "place",
+  "day": "#723d20",
+  "night": "#c8997b",
+  "hasPlaceData": true
+ },
+ {
+  "id": "brewery",
+  "name": "Brewery and taproom",
+  "category": "drink",
+  "categoryName": "Drink",
+  "shape": "place",
+  "day": "#723d20",
+  "night": "#c8997b",
+  "hasPlaceData": true
+ },
+ {
+  "id": "wine-bar",
+  "name": "Wine bar",
+  "category": "drink",
+  "categoryName": "Drink",
+  "shape": "place",
+  "day": "#723d20",
+  "night": "#c8997b",
+  "hasPlaceData": true
+ },
+ {
+  "id": "cocktail-bar",
+  "name": "Cocktail bar",
+  "category": "drink",
+  "categoryName": "Drink",
+  "shape": "place",
+  "day": "#723d20",
+  "night": "#c8997b",
+  "hasPlaceData": true
+ },
+ {
+  "id": "nightclub",
+  "name": "Nightclub",
+  "category": "night-out",
+  "categoryName": "Night out",
+  "shape": "place",
+  "day": "#611ba7",
+  "night": "#b48df4",
+  "hasPlaceData": true
+ },
+ {
+  "id": "comedy-club",
+  "name": "Comedy club",
+  "category": "night-out",
+  "categoryName": "Night out",
+  "shape": "place",
+  "day": "#611ba7",
+  "night": "#b48df4",
+  "hasPlaceData": true
+ },
+ {
+  "id": "karaoke",
+  "name": "Karaoke",
+  "category": "night-out",
+  "categoryName": "Night out",
+  "shape": "place",
+  "day": "#611ba7",
+  "night": "#b48df4",
+  "hasPlaceData": true
+ },
+ {
+  "id": "live-music",
+  "name": "Live music",
+  "category": "night-out",
+  "categoryName": "Night out",
+  "shape": "place",
+  "day": "#611ba7",
+  "night": "#b48df4",
+  "hasPlaceData": true
+ },
+ {
+  "id": "theatre",
+  "name": "Theatre",
+  "category": "night-out",
+  "categoryName": "Night out",
+  "shape": "place",
+  "day": "#611ba7",
+  "night": "#b48df4",
+  "hasPlaceData": true
+ },
+ {
+  "id": "cinema",
+  "name": "Cinema",
+  "category": "night-out",
+  "categoryName": "Night out",
+  "shape": "place",
+  "day": "#611ba7",
+  "night": "#b48df4",
+  "hasPlaceData": true
+ },
+ {
+  "id": "arcade",
+  "name": "Arcade",
+  "category": "play",
+  "categoryName": "Play",
+  "shape": "place",
+  "day": "#c72481",
+  "night": "#f38abe",
+  "hasPlaceData": true
+ },
+ {
+  "id": "escape-room",
+  "name": "Escape room",
+  "category": "play",
+  "categoryName": "Play",
+  "shape": "place",
+  "day": "#c72481",
+  "night": "#f38abe",
+  "hasPlaceData": true
+ },
+ {
+  "id": "bowling",
+  "name": "Bowling",
+  "category": "play",
+  "categoryName": "Play",
+  "shape": "place",
+  "day": "#c72481",
+  "night": "#f38abe",
+  "hasPlaceData": true
+ },
+ {
+  "id": "laser-tag",
+  "name": "Laser tag",
+  "category": "play",
+  "categoryName": "Play",
+  "shape": "place",
+  "day": "#c72481",
+  "night": "#f38abe",
+  "hasPlaceData": true
+ },
+ {
+  "id": "mini-golf",
+  "name": "Mini golf",
+  "category": "play",
+  "categoryName": "Play",
+  "shape": "place",
+  "day": "#c72481",
+  "night": "#f38abe",
+  "hasPlaceData": true
+ },
+ {
+  "id": "paintball",
+  "name": "Paintball",
+  "category": "play",
+  "categoryName": "Play",
+  "shape": "place",
+  "day": "#c72481",
+  "night": "#f38abe",
+  "hasPlaceData": true
+ },
+ {
+  "id": "billiards",
+  "name": "Billiards",
+  "category": "play",
+  "categoryName": "Play",
+  "shape": "place",
+  "day": "#c72481",
+  "night": "#f38abe",
+  "hasPlaceData": true
+ },
+ {
+  "id": "amusement-park",
+  "name": "Amusement park",
+  "category": "play",
+  "categoryName": "Play",
+  "shape": "place",
+  "day": "#c72481",
+  "night": "#f38abe",
+  "hasPlaceData": true
+ },
+ {
+  "id": "water-park",
+  "name": "Water park",
+  "category": "play",
+  "categoryName": "Play",
+  "shape": "place",
+  "day": "#c72481",
+  "night": "#f38abe",
+  "hasPlaceData": true
+ },
+ {
+  "id": "board-game-cafe",
+  "name": "Board game café",
+  "category": "play",
+  "categoryName": "Play",
+  "shape": "place",
+  "day": "#c72481",
+  "night": "#f38abe",
+  "hasPlaceData": false
+ },
+ {
+  "id": "vr-arcade",
+  "name": "VR arcade",
+  "category": "play",
+  "categoryName": "Play",
+  "shape": "place",
+  "day": "#c72481",
+  "night": "#f38abe",
+  "hasPlaceData": false
+ },
+ {
+  "id": "go-karts",
+  "name": "Go-karts",
+  "category": "play",
+  "categoryName": "Play",
+  "shape": "place",
+  "day": "#c72481",
+  "night": "#f38abe",
+  "hasPlaceData": false
+ },
+ {
+  "id": "trampoline-park",
+  "name": "Trampoline park",
+  "category": "play",
+  "categoryName": "Play",
+  "shape": "place",
+  "day": "#c72481",
+  "night": "#f38abe",
+  "hasPlaceData": false
+ },
+ {
+  "id": "tennis",
+  "name": "Tennis",
+  "category": "sport",
+  "categoryName": "Sport",
+  "shape": "place",
+  "day": "#088187",
+  "night": "#65d2d2",
+  "hasPlaceData": true
+ },
+ {
+  "id": "pickleball",
+  "name": "Pickleball",
+  "category": "sport",
+  "categoryName": "Sport",
+  "shape": "place",
+  "day": "#088187",
+  "night": "#65d2d2",
+  "hasPlaceData": true
+ },
+ {
+  "id": "basketball",
+  "name": "Basketball",
+  "category": "sport",
+  "categoryName": "Sport",
+  "shape": "place",
+  "day": "#088187",
+  "night": "#65d2d2",
+  "hasPlaceData": true
+ },
+ {
+  "id": "volleyball",
+  "name": "Volleyball",
+  "category": "sport",
+  "categoryName": "Sport",
+  "shape": "place",
+  "day": "#088187",
+  "night": "#65d2d2",
+  "hasPlaceData": true
+ },
+ {
+  "id": "beach-volleyball",
+  "name": "Beach volleyball",
+  "category": "sport",
+  "categoryName": "Sport",
+  "shape": "place",
+  "day": "#088187",
+  "night": "#65d2d2",
+  "hasPlaceData": true
+ },
+ {
+  "id": "badminton",
+  "name": "Badminton",
+  "category": "sport",
+  "categoryName": "Sport",
+  "shape": "place",
+  "day": "#088187",
+  "night": "#65d2d2",
+  "hasPlaceData": true
+ },
+ {
+  "id": "table-tennis",
+  "name": "Table tennis",
+  "category": "sport",
+  "categoryName": "Sport",
+  "shape": "place",
+  "day": "#088187",
+  "night": "#65d2d2",
+  "hasPlaceData": true
+ },
+ {
+  "id": "soccer",
+  "name": "Soccer",
+  "category": "sport",
+  "categoryName": "Sport",
+  "shape": "place",
+  "day": "#088187",
+  "night": "#65d2d2",
+  "hasPlaceData": true
+ },
+ {
+  "id": "baseball",
+  "name": "Baseball and softball",
+  "category": "sport",
+  "categoryName": "Sport",
+  "shape": "place",
+  "day": "#088187",
+  "night": "#65d2d2",
+  "hasPlaceData": true
+ },
+ {
+  "id": "football",
+  "name": "Football",
+  "category": "sport",
+  "categoryName": "Sport",
+  "shape": "place",
+  "day": "#088187",
+  "night": "#65d2d2",
+  "hasPlaceData": true
+ },
+ {
+  "id": "rugby",
+  "name": "Rugby",
+  "category": "sport",
+  "categoryName": "Sport",
+  "shape": "place",
+  "day": "#088187",
+  "night": "#65d2d2",
+  "hasPlaceData": true
+ },
+ {
+  "id": "cricket",
+  "name": "Cricket",
+  "category": "sport",
+  "categoryName": "Sport",
+  "shape": "place",
+  "day": "#088187",
+  "night": "#65d2d2",
+  "hasPlaceData": true
+ },
+ {
+  "id": "field-hockey",
+  "name": "Field hockey",
+  "category": "sport",
+  "categoryName": "Sport",
+  "shape": "place",
+  "day": "#088187",
+  "night": "#65d2d2",
+  "hasPlaceData": true
+ },
+ {
+  "id": "hockey-box",
+  "name": "Hockey and lacrosse box",
+  "category": "sport",
+  "categoryName": "Sport",
+  "shape": "place",
+  "day": "#088187",
+  "night": "#65d2d2",
+  "hasPlaceData": true
+ },
+ {
+  "id": "skate-park",
+  "name": "Skate park",
+  "category": "sport",
+  "categoryName": "Sport",
+  "shape": "place",
+  "day": "#088187",
+  "night": "#65d2d2",
+  "hasPlaceData": true
+ },
+ {
+  "id": "bmx",
+  "name": "BMX",
+  "category": "sport",
+  "categoryName": "Sport",
+  "shape": "place",
+  "day": "#088187",
+  "night": "#65d2d2",
+  "hasPlaceData": true
+ },
+ {
+  "id": "running-track",
+  "name": "Running track",
+  "category": "sport",
+  "categoryName": "Sport",
+  "shape": "place",
+  "day": "#088187",
+  "night": "#65d2d2",
+  "hasPlaceData": true
+ },
+ {
+  "id": "disc-golf",
+  "name": "Disc golf",
+  "category": "sport",
+  "categoryName": "Sport",
+  "shape": "place",
+  "day": "#088187",
+  "night": "#65d2d2",
+  "hasPlaceData": true
+ },
+ {
+  "id": "lawn-bowling",
+  "name": "Lawn bowling",
+  "category": "sport",
+  "categoryName": "Sport",
+  "shape": "place",
+  "day": "#088187",
+  "night": "#65d2d2",
+  "hasPlaceData": true
+ },
+ {
+  "id": "archery",
+  "name": "Archery",
+  "category": "sport",
+  "categoryName": "Sport",
+  "shape": "place",
+  "day": "#088187",
+  "night": "#65d2d2",
+  "hasPlaceData": true
+ },
+ {
+  "id": "gym",
+  "name": "Gym and rec centre",
+  "category": "sport",
+  "categoryName": "Sport",
+  "shape": "place",
+  "day": "#088187",
+  "night": "#65d2d2",
+  "hasPlaceData": true
+ },
+ {
+  "id": "gear-rental",
+  "name": "Gear rental",
+  "category": "sport",
+  "categoryName": "Sport",
+  "shape": "place",
+  "day": "#088187",
+  "night": "#65d2d2",
+  "hasPlaceData": true
+ },
+ {
+  "id": "climbing-gym",
+  "name": "Climbing gym",
+  "category": "sport",
+  "categoryName": "Sport",
+  "shape": "place",
+  "day": "#088187",
+  "night": "#65d2d2",
+  "hasPlaceData": false
+ },
+ {
+  "id": "swimming-pool",
+  "name": "Swimming pool",
+  "category": "sport",
+  "categoryName": "Sport",
+  "shape": "place",
+  "day": "#088187",
+  "night": "#65d2d2",
+  "hasPlaceData": false
+ },
+ {
+  "id": "ice-rink",
+  "name": "Ice rink",
+  "category": "sport",
+  "categoryName": "Sport",
+  "shape": "place",
+  "day": "#088187",
+  "night": "#65d2d2",
+  "hasPlaceData": false
+ },
+ {
+  "id": "yoga-dance",
+  "name": "Yoga and dance studio",
+  "category": "sport",
+  "categoryName": "Sport",
+  "shape": "place",
+  "day": "#088187",
+  "night": "#65d2d2",
+  "hasPlaceData": false
+ },
+ {
+  "id": "golf",
+  "name": "Golf and driving range",
+  "category": "sport",
+  "categoryName": "Sport",
+  "shape": "place",
+  "day": "#088187",
+  "night": "#65d2d2",
+  "hasPlaceData": false
+ },
+ {
+  "id": "park",
+  "name": "Park",
+  "category": "outdoors",
+  "categoryName": "Outdoors",
+  "shape": "place",
+  "day": "#53760e",
+  "night": "#aad56e",
+  "hasPlaceData": true
+ },
+ {
+  "id": "nature-reserve",
+  "name": "Nature reserve",
+  "category": "outdoors",
+  "categoryName": "Outdoors",
+  "shape": "place",
+  "day": "#53760e",
+  "night": "#aad56e",
+  "hasPlaceData": true
+ },
+ {
+  "id": "garden",
+  "name": "Garden",
+  "category": "outdoors",
+  "categoryName": "Outdoors",
+  "shape": "place",
+  "day": "#53760e",
+  "night": "#aad56e",
+  "hasPlaceData": true
+ },
+ {
+  "id": "beach",
+  "name": "Beach",
+  "category": "outdoors",
+  "categoryName": "Outdoors",
+  "shape": "place",
+  "day": "#53760e",
+  "night": "#aad56e",
+  "hasPlaceData": true
+ },
+ {
+  "id": "viewpoint",
+  "name": "Viewpoint",
+  "category": "outdoors",
+  "categoryName": "Outdoors",
+  "shape": "place",
+  "day": "#53760e",
+  "night": "#aad56e",
+  "hasPlaceData": true
+ },
+ {
+  "id": "dog-park",
+  "name": "Dog park",
+  "category": "outdoors",
+  "categoryName": "Outdoors",
+  "shape": "place",
+  "day": "#53760e",
+  "night": "#aad56e",
+  "hasPlaceData": true
+ },
+ {
+  "id": "playground",
+  "name": "Playground",
+  "category": "outdoors",
+  "categoryName": "Outdoors",
+  "shape": "place",
+  "day": "#53760e",
+  "night": "#aad56e",
+  "hasPlaceData": true
+ },
+ {
+  "id": "trailhead",
+  "name": "Trailhead",
+  "category": "outdoors",
+  "categoryName": "Outdoors",
+  "shape": "place",
+  "day": "#53760e",
+  "night": "#aad56e",
+  "hasPlaceData": false
+ },
+ {
+  "id": "picnic-site",
+  "name": "Picnic site",
+  "category": "outdoors",
+  "categoryName": "Outdoors",
+  "shape": "place",
+  "day": "#53760e",
+  "night": "#aad56e",
+  "hasPlaceData": false
+ },
+ {
+  "id": "campground",
+  "name": "Campground",
+  "category": "outdoors",
+  "categoryName": "Outdoors",
+  "shape": "place",
+  "day": "#53760e",
+  "night": "#aad56e",
+  "hasPlaceData": false
+ },
+ {
+  "id": "swimming-spot",
+  "name": "Swimming spot",
+  "category": "outdoors",
+  "categoryName": "Outdoors",
+  "shape": "place",
+  "day": "#53760e",
+  "night": "#aad56e",
+  "hasPlaceData": false
+ },
+ {
+  "id": "kayak-launch",
+  "name": "Kayak and boat launch",
+  "category": "outdoors",
+  "categoryName": "Outdoors",
+  "shape": "place",
+  "day": "#53760e",
+  "night": "#aad56e",
+  "hasPlaceData": false
+ },
+ {
+  "id": "fire-pit",
+  "name": "Fire pit and BBQ",
+  "category": "outdoors",
+  "categoryName": "Outdoors",
+  "shape": "place",
+  "day": "#53760e",
+  "night": "#aad56e",
+  "hasPlaceData": false
+ },
+ {
+  "id": "museum",
+  "name": "Museum",
+  "category": "culture",
+  "categoryName": "Culture and landmarks",
+  "shape": "place",
+  "day": "#454ead",
+  "night": "#9aa4f0",
+  "hasPlaceData": true
+ },
+ {
+  "id": "art-gallery",
+  "name": "Art gallery",
+  "category": "culture",
+  "categoryName": "Culture and landmarks",
+  "shape": "place",
+  "day": "#454ead",
+  "night": "#9aa4f0",
+  "hasPlaceData": true
+ },
+ {
+  "id": "science-centre",
+  "name": "Science centre",
+  "category": "culture",
+  "categoryName": "Culture and landmarks",
+  "shape": "place",
+  "day": "#454ead",
+  "night": "#9aa4f0",
+  "hasPlaceData": true
+ },
+ {
+  "id": "zoo-aquarium",
+  "name": "Zoo and aquarium",
+  "category": "culture",
+  "categoryName": "Culture and landmarks",
+  "shape": "place",
+  "day": "#454ead",
+  "night": "#9aa4f0",
+  "hasPlaceData": true
+ },
+ {
+  "id": "sculpture-park",
+  "name": "Sculpture park",
+  "category": "culture",
+  "categoryName": "Culture and landmarks",
+  "shape": "place",
+  "day": "#454ead",
+  "night": "#9aa4f0",
+  "hasPlaceData": true
+ },
+ {
+  "id": "botanical-garden",
+  "name": "Botanical garden",
+  "category": "culture",
+  "categoryName": "Culture and landmarks",
+  "shape": "place",
+  "day": "#454ead",
+  "night": "#9aa4f0",
+  "hasPlaceData": true
+ },
+ {
+  "id": "cultural-centre",
+  "name": "Cultural centre",
+  "category": "culture",
+  "categoryName": "Culture and landmarks",
+  "shape": "place",
+  "day": "#454ead",
+  "night": "#9aa4f0",
+  "hasPlaceData": true
+ },
+ {
+  "id": "public-art",
+  "name": "Public art",
+  "category": "culture",
+  "categoryName": "Culture and landmarks",
+  "shape": "place",
+  "day": "#454ead",
+  "night": "#9aa4f0",
+  "hasPlaceData": true
+ },
+ {
+  "id": "monument",
+  "name": "Monument",
+  "category": "culture",
+  "categoryName": "Culture and landmarks",
+  "shape": "place",
+  "day": "#454ead",
+  "night": "#9aa4f0",
+  "hasPlaceData": true
+ },
+ {
+  "id": "lighthouse",
+  "name": "Lighthouse",
+  "category": "culture",
+  "categoryName": "Culture and landmarks",
+  "shape": "place",
+  "day": "#454ead",
+  "night": "#9aa4f0",
+  "hasPlaceData": true
+ },
+ {
+  "id": "castle",
+  "name": "Castle",
+  "category": "culture",
+  "categoryName": "Culture and landmarks",
+  "shape": "place",
+  "day": "#454ead",
+  "night": "#9aa4f0",
+  "hasPlaceData": true
+ },
+ {
+  "id": "fort",
+  "name": "Fort",
+  "category": "culture",
+  "categoryName": "Culture and landmarks",
+  "shape": "place",
+  "day": "#454ead",
+  "night": "#9aa4f0",
+  "hasPlaceData": true
+ },
+ {
+  "id": "stadium",
+  "name": "Stadium and arena",
+  "category": "culture",
+  "categoryName": "Culture and landmarks",
+  "shape": "place",
+  "day": "#454ead",
+  "night": "#9aa4f0",
+  "hasPlaceData": true
+ },
+ {
+  "id": "festival-grounds",
+  "name": "Festival grounds",
+  "category": "culture",
+  "categoryName": "Culture and landmarks",
+  "shape": "place",
+  "day": "#454ead",
+  "night": "#9aa4f0",
+  "hasPlaceData": true
+ },
+ {
+  "id": "event-venue",
+  "name": "Event venue",
+  "category": "culture",
+  "categoryName": "Culture and landmarks",
+  "shape": "place",
+  "day": "#454ead",
+  "night": "#9aa4f0",
+  "hasPlaceData": true
+ },
+ {
+  "id": "library",
+  "name": "Library",
+  "category": "learn",
+  "categoryName": "Learn and community",
+  "shape": "place",
+  "day": "#297cae",
+  "night": "#86c7ed",
+  "hasPlaceData": true
+ },
+ {
+  "id": "university",
+  "name": "University and college",
+  "category": "learn",
+  "categoryName": "Learn and community",
+  "shape": "place",
+  "day": "#297cae",
+  "night": "#86c7ed",
+  "hasPlaceData": true
+ },
+ {
+  "id": "student-union",
+  "name": "Student union",
+  "category": "learn",
+  "categoryName": "Learn and community",
+  "shape": "place",
+  "day": "#297cae",
+  "night": "#86c7ed",
+  "hasPlaceData": true
+ },
+ {
+  "id": "community-centre",
+  "name": "Community centre",
+  "category": "learn",
+  "categoryName": "Learn and community",
+  "shape": "place",
+  "day": "#297cae",
+  "night": "#86c7ed",
+  "hasPlaceData": true
+ },
+ {
+  "id": "coworking",
+  "name": "Co-working space",
+  "category": "learn",
+  "categoryName": "Learn and community",
+  "shape": "place",
+  "day": "#297cae",
+  "night": "#86c7ed",
+  "hasPlaceData": false
+ },
+ {
+  "id": "mall",
+  "name": "Mall",
+  "category": "shop",
+  "categoryName": "Shop",
+  "shape": "place",
+  "day": "#967107",
+  "night": "#eec55e",
+  "hasPlaceData": true
+ },
+ {
+  "id": "books-records",
+  "name": "Books and records",
+  "category": "shop",
+  "categoryName": "Shop",
+  "shape": "place",
+  "day": "#967107",
+  "night": "#eec55e",
+  "hasPlaceData": true
+ },
+ {
+  "id": "toys-games",
+  "name": "Toys and games",
+  "category": "shop",
+  "categoryName": "Shop",
+  "shape": "place",
+  "day": "#967107",
+  "night": "#eec55e",
+  "hasPlaceData": true
+ },
+ {
+  "id": "thrift-vintage",
+  "name": "Thrift and vintage",
+  "category": "shop",
+  "categoryName": "Shop",
+  "shape": "place",
+  "day": "#967107",
+  "night": "#eec55e",
+  "hasPlaceData": true
+ },
+ {
+  "id": "craft-hobby",
+  "name": "Craft and hobby store",
+  "category": "shop",
+  "categoryName": "Shop",
+  "shape": "place",
+  "day": "#967107",
+  "night": "#eec55e",
+  "hasPlaceData": false
+ },
+ {
+  "id": "washroom",
+  "name": "Washroom",
+  "category": "essentials",
+  "categoryName": "Essentials",
+  "shape": "essential",
+  "day": "#546d79",
+  "night": "#9fb5c1",
+  "hasPlaceData": true
+ },
+ {
+  "id": "drinking-fountain",
+  "name": "Drinking fountain",
+  "category": "essentials",
+  "categoryName": "Essentials",
+  "shape": "essential",
+  "day": "#546d79",
+  "night": "#9fb5c1",
+  "hasPlaceData": true
+ },
+ {
+  "id": "transit-stop",
+  "name": "Transit stop",
+  "category": "essentials",
+  "categoryName": "Essentials",
+  "shape": "essential",
+  "day": "#546d79",
+  "night": "#9fb5c1",
+  "hasPlaceData": false
+ },
+ {
+  "id": "bike-share",
+  "name": "Bike share and bike rack",
+  "category": "essentials",
+  "categoryName": "Essentials",
+  "shape": "essential",
+  "day": "#546d79",
+  "night": "#9fb5c1",
+  "hasPlaceData": false
+ },
+ {
+  "id": "parking",
+  "name": "Parking",
+  "category": "essentials",
+  "categoryName": "Essentials",
+  "shape": "essential",
+  "day": "#546d79",
+  "night": "#9fb5c1",
+  "hasPlaceData": false
+ },
+ {
+  "id": "picnic-shelter",
+  "name": "Picnic shelter",
+  "category": "essentials",
+  "categoryName": "Essentials",
+  "shape": "essential",
+  "day": "#546d79",
+  "night": "#9fb5c1",
+  "hasPlaceData": false
+ },
+ {
+  "id": "ferry",
+  "name": "Ferry and water taxi",
+  "category": "essentials",
+  "categoryName": "Essentials",
+  "shape": "essential",
+  "day": "#546d79",
+  "night": "#9fb5c1",
+  "hasPlaceData": false
+ },
+ {
+  "id": "industry",
+  "name": "Industry",
+  "category": "facilities",
+  "categoryName": "Large facilities",
+  "shape": "facility",
+  "day": "#244151",
+  "night": "#c4dce8",
+  "hasPlaceData": false
+ },
+ {
+  "id": "airport",
+  "name": "Airport",
+  "category": "facilities",
+  "categoryName": "Large facilities",
+  "shape": "facility",
+  "day": "#244151",
+  "night": "#c4dce8",
+  "hasPlaceData": false
+ },
+ {
+  "id": "rail-station",
+  "name": "Rail station",
+  "category": "facilities",
+  "categoryName": "Large facilities",
+  "shape": "facility",
+  "day": "#244151",
+  "night": "#c4dce8",
+  "hasPlaceData": false
+ },
+ {
+  "id": "ship-terminal",
+  "name": "Ship terminal",
+  "category": "facilities",
+  "categoryName": "Large facilities",
+  "shape": "facility",
+  "day": "#244151",
+  "night": "#c4dce8",
+  "hasPlaceData": false
+ },
+ {
+  "id": "docks",
+  "name": "Docks",
+  "category": "facilities",
+  "categoryName": "Large facilities",
+  "shape": "facility",
+  "day": "#244151",
+  "night": "#c4dce8",
+  "hasPlaceData": false
+ }
+]

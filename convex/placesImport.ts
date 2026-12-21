@@ -153,6 +153,7 @@ export const mergeBatch = internalMutation({
         const fields = {
           ...place,
           // Spelled out so a value the source dropped is cleared, not kept.
+          icon: place.icon,
           address: place.address,
           website: place.website,
           phone: place.phone,

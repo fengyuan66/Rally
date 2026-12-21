@@ -166,3 +166,189 @@ export const SPORT_LABELS: Record<string, Label> = {
 
 /** `sport=*` values that are not somewhere to bring a group. */
 export const SKIPPED_SPORTS = new Set(["shooting", "four_square", "hopscotch", "equestrian"]);
+
+// ---------------------------------------------------------------- Icons
+
+// The finer map icon a place gets (public/place-icons; icons.json lists them).
+// Keyed by single Overture taxonomy names, so the deepest name in a place's
+// path that is listed here wins: ".../italian_restaurant/pizza_restaurant" is
+// pizza. A place with no match uses its category's icon (lib/places.ts).
+const OVERTURE_ICONS: Record<string, string> = {
+  // Eat
+  pizza_restaurant: "pizza",
+  burger_restaurant: "burger",
+  sushi_restaurant: "sushi",
+  ramen_restaurant: "ramen",
+  dumpling_restaurant: "dumplings",
+  dim_sum_restaurant: "dumplings",
+  mexican_restaurant: "tacos",
+  taco_restaurant: "tacos",
+  texmex_restaurant: "tacos",
+  korean_restaurant: "korean-bbq",
+  indian_restaurant: "indian",
+  pakistani_restaurant: "indian",
+  nepalese_restaurant: "indian",
+  vietnamese_restaurant: "pho",
+  thai_restaurant: "thai",
+  breakfast_and_brunch_restaurant: "brunch",
+  vegan_restaurant: "vegan",
+  vegetarian_restaurant: "vegan",
+  seafood_restaurant: "seafood",
+  bagel_shop: "bagel",
+  donut_shop: "donut",
+  dessert_shop: "dessert",
+  ice_cream_shop: "ice-cream",
+  gelato_shop: "ice-cream",
+  frozen_yogurt_shop: "ice-cream",
+  candy_store: "candy",
+  delicatessen: "deli",
+  sandwich_shop: "sandwich",
+  food_truck_stand: "food-truck",
+  food_court: "food-court",
+  fast_food_restaurant: "quick-bite",
+  farmers_market: "farmers-market",
+  flea_market: "flea-market",
+  // Drink
+  coffee_shop: "cafe",
+  bubble_tea_shop: "bubble-tea",
+  tea_room: "tea-house",
+  smoothie_juice_bar: "juice",
+  pub: "pub",
+  gastropub: "gastropub",
+  brewery: "brewery",
+  cidery: "brewery",
+  wine_bar: "wine-bar",
+  winery: "wine-bar",
+  cocktail_bar: "cocktail-bar",
+  speakeasy: "cocktail-bar",
+  tiki_bar: "cocktail-bar",
+  whiskey_bar: "cocktail-bar",
+  lounge: "cocktail-bar",
+  // Night out
+  dance_club: "nightclub",
+  comedy_club: "comedy-club",
+  karaoke_venue: "karaoke",
+  music_venue: "live-music",
+  theatre_venue: "theatre",
+  opera_and_ballet: "theatre",
+  performing_arts_venue: "theatre",
+  // Play
+  arcade: "arcade",
+  escape_room: "escape-room",
+  amusement_park: "amusement-park",
+  water_park: "water-park",
+  bowling_alley: "bowling",
+  laser_tag: "laser-tag",
+  miniature_golf_course: "mini-golf",
+  paintball: "paintball",
+  pool_billiards: "billiards",
+  // Sport
+  gym: "gym",
+  boot_camp: "gym",
+  boxing_class: "gym",
+  cycling_class: "gym",
+  yoga_studio: "yoga-dance",
+  pilates_studio: "yoga-dance",
+  dance_studio: "yoga-dance",
+  rock_climbing_gym: "climbing-gym",
+  rock_climbing_spot: "climbing-gym",
+  swimming_pool: "swimming-pool",
+  ice_skating_rink: "ice-rink",
+  golf_course: "golf",
+  golf_club: "golf",
+  archery_range: "archery",
+  disc_golf_course: "disc-golf",
+  badminton_court: "badminton",
+  recreational_equipment_rental: "gear-rental",
+  paddleboarding_center: "gear-rental",
+  // Culture
+  museum: "museum",
+  science_museum: "science-centre",
+  science_attraction: "science-centre",
+  art_gallery: "art-gallery",
+  animal_attraction: "zoo-aquarium",
+  sculpture_park: "sculpture-park",
+  botanical_garden: "botanical-garden",
+  cultural_center: "cultural-centre",
+  monument: "monument",
+  lighthouse: "lighthouse",
+  castle: "castle",
+  fort: "fort",
+  stadium_arena: "stadium",
+  festival_venue: "festival-grounds",
+  event_venue: "event-venue",
+  // Learn
+  library: "library",
+  college_university: "university",
+  student_union: "student-union",
+  community_center: "community-centre",
+  // Shop
+  shopping_mall: "mall",
+  books_music_and_video_store: "books-records",
+  video_game_store: "toys-games",
+  toys_and_games_store: "toys-games",
+  second_hand_clothing_store: "thrift-vintage",
+};
+
+export function iconForOverture(hierarchy: string[]): string | undefined {
+  for (let depth = hierarchy.length - 1; depth >= 0; depth--) {
+    const icon = OVERTURE_ICONS[hierarchy[depth]];
+    if (icon) return icon;
+  }
+  return undefined;
+}
+
+const OSM_CLASS_ICONS: Record<string, string> = {
+  nature_reserve: "nature-reserve",
+  garden: "garden",
+  artwork: "public-art",
+  toilets: "washroom",
+  drinking_water: "drinking-fountain",
+};
+
+/** OSM `sport=*` values (the first one listed) on courts and tracks. */
+const OSM_SPORT_ICONS: Record<string, string> = {
+  tennis: "tennis",
+  pickleball: "pickleball",
+  basketball: "basketball",
+  volleyball: "volleyball",
+  beachvolleyball: "beach-volleyball",
+  badminton: "badminton",
+  table_tennis: "table-tennis",
+  soccer: "soccer",
+  baseball: "baseball",
+  softball: "baseball",
+  american_football: "football",
+  canadian_football: "football",
+  rugby: "rugby",
+  rugby_union: "rugby",
+  cricket: "cricket",
+  field_hockey: "field-hockey",
+  hockey: "hockey-box",
+  lacrosse: "hockey-box",
+  skateboard: "skate-park",
+  bmx: "bmx",
+  cycling: "bmx",
+  athletics: "running-track",
+  running: "running-track",
+  disc_golf: "disc-golf",
+  bowls: "lawn-bowling",
+  archery: "archery",
+  golf: "golf",
+};
+
+export function iconForOsm(osmClass: string, sport: string | null): string | undefined {
+  const first = (sport ?? "").split(";")[0].trim();
+  if (osmClass === "pitch" || osmClass === "track") {
+    return OSM_SPORT_ICONS[first] ?? (osmClass === "track" ? "running-track" : undefined);
+  }
+  return OSM_CLASS_ICONS[osmClass];
+}
+
+/** Every icon these tables can give, for the test that the files exist. */
+export const MAPPED_ICONS = new Set([
+  ...Object.values(OVERTURE_ICONS),
+  ...Object.values(OSM_CLASS_ICONS),
+  ...Object.values(OSM_SPORT_ICONS),
+  "running-track",
+]);

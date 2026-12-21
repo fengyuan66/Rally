@@ -9,6 +9,8 @@ import {
   UNNAMED_LABELS,
   UTILITY_PARK,
   categoryForOverture,
+  iconForOsm,
+  iconForOverture,
 } from "./categories.ts";
 
 export const MIN_CONFIDENCE = 0.7;
@@ -61,6 +63,8 @@ export interface Place {
   sourceId: string;
   name: string;
   category: string;
+  /** A finer map icon than the category's, when the source says what it is. */
+  icon?: string;
   lat: number;
   lng: number;
   address?: string;
@@ -184,6 +188,7 @@ export function placesFromOverture(
         sourceId: row.id,
         name: row.name,
         category,
+        icon: iconForOverture(row.hierarchy ?? []),
         lat: row.lat,
         lng: row.lng,
         address: [row.street, row.locality].filter(Boolean).join(", ") || undefined,
@@ -267,7 +272,7 @@ export function placesFromOsm(input: OsmRow[]): Place[] {
     seen.add(sourceId);
     const category = OSM_CLASSES[row.class];
     places.push(
-      finish({ source: "osm", sourceId, name, category, lat: at.lat, lng: at.lng, license: "ODbL-1.0", rank: osmRank(row) }),
+      finish({ source: "osm", sourceId, name, category, icon: iconForOsm(row.class, row.sport), lat: at.lat, lng: at.lng, license: "ODbL-1.0", rank: osmRank(row) }),
     );
   };
   const numericId = (row: OsmRow) => Number(/\d+/.exec(row.record_id)?.[0] ?? 0);

@@ -1,6 +1,9 @@
 // Run with: npm run places:test
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { test } from "node:test";
+import { PLACE_CATEGORIES } from "../../lib/places.ts";
+import { MAPPED_ICONS } from "./categories.ts";
 import {
   comparePlaces,
   placesFromOsm,
@@ -136,4 +139,26 @@ test("a jump of more than 15% is reported, measured against the last release", (
   // Places already missing from the last release are not counted as lost twice.
   const marked = before.map((row, i) => (i < 25 ? { ...row, missingRelease: NOV } : row));
   assert.deepEqual(suspiciousShifts(marked, places(172)), []);
+});
+
+test("a place gets the finest icon its source names, or none", () => {
+  const [pizza, plain] = placesFromOverture(
+    [
+      overtureRow("a", "Pizzeria", {
+        hierarchy: ["food_and_drink", "restaurant", "european_restaurant", "mediterranean_restaurant", "italian_restaurant", "pizza_restaurant"],
+      }),
+      overtureRow("b", "Bistro", { hierarchy: ["food_and_drink", "casual_eatery", "bistro"], lat: 49.3 }),
+    ],
+    10,
+  ).places.sort((x, y) => x.sourceId.localeCompare(y.sourceId));
+  assert.equal(pizza.icon, "pizza");
+  assert.equal(plain.icon, undefined);
+  const [court] = placesFromOsm([osmRow("w4@1", { class: "pitch", sport: "pickleball;tennis" })]);
+  assert.equal(court.icon, "pickleball");
+});
+
+test("every icon the import or a category names is in the icon pack", () => {
+  const icons = [...MAPPED_ICONS, ...PLACE_CATEGORIES.map((c) => c.icon)];
+  const missing = icons.filter((icon) => !existsSync(`public/place-icons/day/${icon}.svg`));
+  assert.deepEqual(missing, []);
 });

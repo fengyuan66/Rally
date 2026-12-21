@@ -9,14 +9,17 @@
     "lint": "eslint .",
     "convex:dev": "convex dev",
     "places:import": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/places/import.ts",
-    "places:test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test scripts/places/transform.test.ts"
+    "places:test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test scripts/places/transform.test.ts",
+    "localmap:extract": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/localmap/extract.ts"
   },
   "dependencies": {
     "@auth/core": "^0.41.3",
     "@convex-dev/auth": "^0.0.95",
+    "@protomaps/basemaps": "^5.7.2",
     "convex": "^1.24.0",
     "maplibre-gl": "^4.7.1",
     "next": "^15.1.0",
+    "pmtiles": "^4.5.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

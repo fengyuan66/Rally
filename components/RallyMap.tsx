@@ -5,6 +5,7 @@ import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { PLACE_CATEGORY_COLORS, PLACE_FALLBACK_COLOR, categoryById } from "@/lib/places";
 import type { Bounds } from "@/lib/placeTiles";
+import { addPlaceIcons, hideBasemapPlaceIcons, loadPlaceIcons, placeIconImage } from "@/lib/placeIcons";
 
 // The neutral view for someone whose location we don't have. This is
 // deliberately not a city-specific fallback: an approximate map view must
@@ -38,6 +39,8 @@ export interface PlacePin {
   lng: number;
   name: string;
   category: string;
+  /** A finer icon than the category's (pizza, tennis), when the source knew. */
+  icon?: string;
   address?: string;
   openingHours?: string;
   website?: string;
@@ -137,7 +140,7 @@ const PLACE_COLOR_EXPRESSION = [
 
 const PLACES_SOURCE_ID = "places";
 const PLACES_DOT_LAYER_ID = "place-dots";
-const PLACES_LABEL_LAYER_ID = "place-labels";
+const PLACES_ICON_LAYER_ID = "place-icons";
 const GEOFENCE_SOURCE_ID = "checkin-geofence";
 const GEOFENCE_FILL_LAYER_ID = "checkin-geofence-fill";
 const GEOFENCE_OUTLINE_LAYER_ID = "checkin-geofence-outline";
@@ -245,6 +248,27 @@ function mapRoutesGeoJson(routes: MapRoute[]) {
   };
 }
 
+// The places each map was last given, so late icons redraw the latest ones.
+const lastDrawn = new WeakMap<maplibregl.Map, PlacePin[]>();
+
+/**
+ * Puts the places on the map with whichever icons have loaded, then fetches
+ * any they still lack and draws them once more when those arrive.
+ */
+function drawPlaces(map: maplibregl.Map, places: PlacePin[]) {
+  const source = map.getSource(PLACES_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+  if (!source) return;
+  addPlaceIcons(map);
+  source.setData(placesGeoJson(places));
+  void loadPlaceIcons(places).then((added) => {
+    // Gone meanwhile (a removed map has no style), or newer places drawn since.
+    if (!added || !map.style || map.getSource(PLACES_SOURCE_ID) !== source) return;
+    addPlaceIcons(map);
+    source.setData(placesGeoJson(lastDrawn.get(map) ?? places));
+  });
+  lastDrawn.set(map, places);
+}
+
 function placesGeoJson(places: PlacePin[]) {
   return {
     type: "FeatureCollection" as const,
@@ -254,6 +278,7 @@ function placesGeoJson(places: PlacePin[]) {
         id: p.id,
         name: p.name,
         category: p.category,
+        iconImage: placeIconImage(p),
         address: p.address ?? "",
         openingHours: p.openingHours ?? "",
         website: p.website ?? "",
@@ -272,7 +297,7 @@ function placesGeoJson(places: PlacePin[]) {
 // the same POIs does not make MapLibre replace the entire source.
 function placeSourceSignature(places: PlacePin[]) {
   return places
-    .map((p) => [p.id, p.lat, p.lng, p.name, p.category, p.address ?? "", p.openingHours ?? "", p.website ?? "", p.phone ?? "", p.source, p.rank].join("\u001f"))
+    .map((p) => [p.id, p.lat, p.lng, p.name, p.category, p.icon ?? "", p.address ?? "", p.openingHours ?? "", p.website ?? "", p.phone ?? "", p.source, p.rank].join("\u001f"))
     .sort()
     .join("\u001e");
 }
@@ -1164,30 +1189,41 @@ export default function RallyMap({
           "circle-stroke-color": "#ffffff",
         },
       });
-      // The keyless fallback style ships no `glyphs`, and a text layer without
-      // them is a style error — dots only in that case.
-      if (map.getStyle().glyphs) {
-        map.addLayer({
-          id: PLACES_LABEL_LAYER_ID,
-          type: "symbol",
-          source: PLACES_SOURCE_ID,
-          // Names only once the map is zoomed in enough for them not to pile up.
-          minzoom: 14,
-          layout: {
-            "text-field": ["get", "name"],
-            // Lowest key is placed first, so the best-ranked name wins a clash.
-            "symbol-sort-key": ["-", 0, ["get", "rank"]],
-            "text-size": 11,
-            "text-offset": [0, 1.1],
-            "text-anchor": "top",
-            "text-optional": true,
-            "text-allow-overlap": false,
-          },
-          paint: { "text-color": "#404040", "text-halo-color": "#ffffff", "text-halo-width": 1.2 },
-        });
-      }
+      // Category icons over the dots once zoomed in. Icons that would collide
+      // are skipped (best-ranked first), and their dot still shows and taps.
+      // The keyless fallback style ships no `glyphs`, and a text field without
+      // them is a style error, so names only come with a real basemap.
+      const withNames = Boolean(map.getStyle().glyphs);
+      map.addLayer({
+        id: PLACES_ICON_LAYER_ID,
+        type: "symbol",
+        source: PLACES_SOURCE_ID,
+        minzoom: 13,
+        layout: {
+          "icon-image": ["get", "iconImage"],
+          "icon-size": ["interpolate", ["linear"], ["zoom"], 13, 0.55, 16, 0.75, 18, 0.9],
+          "icon-allow-overlap": false,
+          // Lowest key is placed first, so the best-ranked place wins a clash.
+          "symbol-sort-key": ["-", 0, ["get", "rank"]],
+          ...(withNames
+            ? {
+                // Names only once zoomed in enough for them not to pile up.
+                "text-field": ["step", ["zoom"], "", 14, ["get", "name"]],
+                "text-size": 11,
+                "text-offset": [0, 1.2],
+                "text-anchor": "top",
+                "text-max-width": 8,
+                "text-optional": true,
+              }
+            : {}),
+        },
+        paint: withNames
+          ? { "text-color": "#404040", "text-halo-color": "#ffffff", "text-halo-width": 1.2 }
+          : {},
+      });
+      hideBasemapPlaceIcons(map);
 
-      map.on("click", PLACES_DOT_LAYER_ID, (e) => {
+      map.on("click", [PLACES_DOT_LAYER_ID, PLACES_ICON_LAYER_ID], (e) => {
         const feature = e.features?.[0];
         if (!feature || feature.geometry.type !== "Point") return;
         if (pickingMeetingPlaceRef.current) {
@@ -1204,8 +1240,8 @@ export default function RallyMap({
           .setDOMContent(placePopupElement(feature.properties ?? {}))
           .addTo(map);
       });
-      map.on("mouseenter", PLACES_DOT_LAYER_ID, () => (map.getCanvas().style.cursor = "pointer"));
-      map.on("mouseleave", PLACES_DOT_LAYER_ID, () => (map.getCanvas().style.cursor = ""));
+      map.on("mouseenter", [PLACES_DOT_LAYER_ID, PLACES_ICON_LAYER_ID], () => (map.getCanvas().style.cursor = "pointer"));
+      map.on("mouseleave", [PLACES_DOT_LAYER_ID, PLACES_ICON_LAYER_ID], () => (map.getCanvas().style.cursor = ""));
 
       // Clustered presence layer for `statuses`.
       map.addSource(STATUSES_SOURCE_ID, {
@@ -1386,8 +1422,7 @@ export default function RallyMap({
           geometry: { type: "Point" as const, coordinates: [s.lng, s.lat] },
         })),
       });
-      const placesSource = map.getSource(PLACES_SOURCE_ID) as maplibregl.GeoJSONSource;
-      placesSource.setData(placesGeoJson(placesRef.current ?? []));
+      drawPlaces(map, placesRef.current ?? []);
       placeSourceSignatureRef.current = placeSourceSignature(placesRef.current ?? []);
       renderRadiusCircle(map, youLocationRef.current, radiusMetersRef.current);
       renderRoute(map, walkingRouteRef.current);
@@ -1489,7 +1524,7 @@ export default function RallyMap({
     const source = map.getSource(PLACES_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
     const signature = placeSourceSignature(places ?? []);
     if (signature === placeSourceSignatureRef.current) return;
-    source?.setData(placesGeoJson(places ?? []));
+    drawPlaces(map, places ?? []);
     if (source) placeSourceSignatureRef.current = signature;
     // A popup left open over a dot that just disappeared would be a lie.
     if ((places ?? []).length === 0) {

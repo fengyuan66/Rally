@@ -75,6 +75,7 @@ export const inView = query({
         source: p.source,
         name: p.name,
         category: p.category,
+        icon: p.icon,
         lat: p.lat,
         lng: p.lng,
         rank: p.rank ?? 0,

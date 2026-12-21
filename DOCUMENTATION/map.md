@@ -31,6 +31,7 @@ The map downloads nothing until the first location fix, a refusal, or 3 seconds 
 
 ## Map elements (must support all three flows: CONNECT, DISCOVER, RALLY)
 - Base layer (light/dark, branded style)
+- Real places: a category icon per place from zoom 13 (the Rally place-icon pack in `public/place-icons`, chosen per category in `lib/places.ts`), with a small coloured dot left where icons would overlap. Every icon on the map is one of our places and can be tapped. The basemap's own place icons are hidden (`lib/placeIcons.ts`), since they come from a different list. Added 2026-12-20. A place can also carry a finer icon (pizza, karaoke, tennis...): the import picks it from the source's own type with the tables in `scripts/places/categories.ts`, and the map fetches only the icons the places in view need. Victoria has these since 2026-12-20 (3,110 of 5,545 places); Metro Vancouver gets them at its next import.
 - Active-user presence layer, clustered
 - Notion pins (public / private / business — distinct style per type)
 - Radius selector overlay (circle, draggable)

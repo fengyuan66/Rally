@@ -144,6 +144,7 @@ export default function Home() {
       lng: p.lng,
       name: p.name,
       category: p.category,
+      icon: p.icon,
       address: p.address,
       openingHours: p.openingHours,
       website: p.website,
