@@ -29,6 +29,18 @@ The map downloads nothing until the first location fix, a refusal, or 3 seconds 
 - **Caching MapTiler's tiles:** only in each user's own browser or app. Its [terms](https://www.maptiler.com/cloud/terms/) prohibit server-side caches, bulk downloads, and export; a proxy needs their approval. Stadia Maps restricts proxying and bulk caching too.
 - **Hosting our own:** allowed with OpenStreetMap-based data such as Protomaps. Street detail to zoom 15 is about 66 MB for Metro Vancouver and 14 MB for Victoria (added up from the 2026-12-20 world file's index, 140 GB in all). It is a static file, so it needs storage and a CDN, not a map server. The look has to be our own style or an openly licensed one, not a copy of MapTiler's.
 
+### Own-map experiment: parked, kept (2026-12-20)
+
+The look test is built and kept as it is: `/lab/localmap` (not linked from the app), the Rally style in `lib/localmap/rallyStyle.ts`, and `npm run localmap:extract -- --region victoria` (`scripts/localmap/extract.ts`) to make the Victoria file. Nothing in the live app depends on it, and MapTiler stays the map for now. The step-by-step plan is in [brainstorming_feature_lists.md](brainstorming_feature_lists.md) ("localmap-rendersaver").
+
+Directions to pick up later:
+- **When to come back to it.** When MapTiler use nears the free 100,000 a month, when Rally turns commercial (the free plan is non-commercial only), or when the map should look clearly like Rally.
+- **Hosting.** One file per city on cheap storage behind a CDN, plus a low-detail world file for everywhere else. No map server needed.
+- **Freshness.** A monthly job that cuts our cities from Protomaps' daily world build, alongside the monthly places import.
+- **Offline and the phone app.** Save the user's city on the device after the first visit. This fits the React Native decision in plan.md §6.
+- **Places on the same data.** The base map and our gap-filling places would then come from the same OpenStreetMap data, so what the map shows and what Rally can select would match.
+- **Before switching.** Host the fonts ourselves (they load from Protomaps' site today), and add a dark style.
+
 ## Map elements (must support all three flows: CONNECT, DISCOVER, RALLY)
 - Base layer (light/dark, branded style)
 - Real places: a category icon per place from zoom 13 (the Rally place-icon pack in `public/place-icons`, chosen per category in `lib/places.ts`), with a small coloured dot left where icons would overlap. Every icon on the map is one of our places and can be tapped. The basemap's own place icons are hidden (`lib/placeIcons.ts`), since they come from a different list. Added 2026-12-20. A place can also carry a finer icon (pizza, karaoke, tennis...): the import picks it from the source's own type with the tables in `scripts/places/categories.ts`, and the map fetches only the icons the places in view need. Victoria has these since 2026-12-20 (3,110 of 5,545 places); Metro Vancouver gets them at its next import.

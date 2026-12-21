@@ -5,10 +5,13 @@ planner... shows travel time and route on the map"), §3.3 ("robust
 customisation"). This document is a sub-document of `plan.md`, the same way
 `map.md` is — read `map.md` first for the base map stack this builds on.
 
+**Status (2026-12-20):** CM1–CM4 and CM6 are built. CM5 (polish) is open and
+waits on use in real rooms.
+
 ## 1. What this adds
 
-Today a Notion room's map ([components/RallyMap.tsx](../components/RallyMap.tsx))
-is read-only: it shows Notion pins, the walking route to the venue, and the
+Before this feature, a Notion room's map ([components/RallyMap.tsx](../components/RallyMap.tsx))
+was read-only: it showed Notion pins, the walking route to the venue, and the
 check-in geofence ring. This feature turns it into a **shared sandbox** members
 of a Notion can draw on together, live, the same way they already co-edit a
 vote or a trip-planner itinerary:
@@ -187,7 +190,7 @@ message or vote ballot already propagates.
 Each phase should be independently shippable and demoable, in the spirit of
 `plan.md` §6's milestone format ("done when").
 
-### CM1 — Pins foundation ⬜
+### CM1 — Pins foundation ✅
 Schema: `mapPins`. `convex/mapFeatures.ts`: `listPins`, `addPin`, `updatePin`,
 `deletePin`, all `requireMember`-gated. Left toolbar with Select / Add Pin
 tools + kind picker. `RallyMap.tsx` renders pins as colored markers. Layer
@@ -196,7 +199,7 @@ list shows pins with delete.
 *Done when:* two members in the same room each drop a pin and both see all
 pins live without a refresh.
 
-### CM2 — Route drawing ⬜
+### CM2 — Route drawing ✅
 Schema: `mapRoutes`. Freedraw (shift-drag, raw) and click-to-draw (vertex
 click, preview, finalize) tools. Extend `convex/walking.ts`'s
 `getWalkingRoute` to accept an array of waypoints instead of exactly two, and
@@ -207,7 +210,7 @@ line layers (dashed freedraw vs. solid drawn). Pin-proximity auto-link for
 *Done when:* a member can freedraw a shape and, separately, click out a
 route that visibly snaps to real streets, and both save and sync live.
 
-### CM3 — Auto-route ⬜
+### CM3 — Auto-route ✅
 "Auto-route between two pins" tool: select two pins, call the walking-route
 action, save as `mode: "auto"`. Distance/ETA label on the route (reuse
 `formatRouteLabel`'s pattern from `RallyMap.tsx`).
@@ -215,7 +218,7 @@ action, save as `mode: "auto"`. Distance/ETA label on the route (reuse
 *Done when:* picking a start and end pin produces a walking route on the map
 with distance and ETA, in one click.
 
-### CM4 — Geotagging Trip Planner & Votes ⬜
+### CM4 — Geotagging Trip Planner & Votes ✅
 Schema: optional `lat`/`lng`/`placeId`/`placeName` on `tripItems`; optional
 `optionGeotags` on `votes`. UI: "📍 Attach location" action on trip items and
 vote options (reusing `PlacePicker` / map-pin-click). Itinerary path
