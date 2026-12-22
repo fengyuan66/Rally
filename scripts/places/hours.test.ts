@@ -111,7 +111,7 @@ test("OSM venues: a twin gives Overture its hours, the rest are added once", () 
     venue("node/3", "Floyd's Diner", 48.44, -123.37, { opening_hours: "Mo-Su 08:00-15:00", cuisine: "breakfast" }),
     venue("way/4", "Floyd's Diner", 48.4401, -123.3701),
     venue("node/5", "Private Club", 48.45, -123.38, { access: "private" }),
-    venue("node/6", "Hardware Store", 48.45, -123.38, { amenity: "", shop: "hardware" }),
+    venue("node/6", "Hair Place", 48.45, -123.38, { amenity: "", shop: "hairdresser" }),
     venue("node/7", "Old Spot - Closed", 48.45, -123.39),
   ]);
   assert.equal(hoursFilled, 1);

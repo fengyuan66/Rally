@@ -1,9 +1,9 @@
 # Places data: sources, import, refresh, expansion
 
 **Status (2026-12-21): phases 1 to 3 are built, on the dev deployment only.**
-Greater Victoria (5,940 places) and Metro Vancouver (30,202) are imported, and
+Greater Victoria (8,991 places) and Metro Vancouver (30,202) are imported, and
 live Overpass lookups are gone. Phase 3 (missing venues, opening hours, liquor
-hours, Data sources page) is imported for Victoria; Metro Vancouver gets it at
+hours, Data sources page) and every kind of shop are imported for Victoria; Metro Vancouver gets it at
 its next monthly import. Production has no places at all, and stays empty until
 the dev data is right (see "Why places are missing"). The monthly job is on: its
 first run on GitHub, started by hand, passed on 2026-12-19 (section 5). Phases
@@ -121,9 +121,9 @@ the same OpenStreetMap data is free to download directly.
 
 ### Why places are missing, and the fix (diagnosed 2026-12-20, built 2026-12-21)
 
-**Built for everything but shops.** Downtown Victoria now has 587 of the 588
+**Built, shops included.** Downtown Victoria now has 587 of the 588
 named OpenStreetMap venues of the kinds Rally lists (food, drink, culture,
-fitness, libraries, community centres, the shops below). The import adds the
+fitness, libraries, community centres), counted before shops joined later that day. The import adds the
 OpenStreetMap venues Overture lacks: 395 in Greater Victoria, among them Belfry
 Theatre, JBI Pub, the central library branch and Maize. Production stays empty
 until dev is right (decided 2026-12-20).
@@ -148,9 +148,8 @@ So the cut-off is not the problem. Two things are:
 
 1. **Our category list is too narrow** for the rule above. Most of the shops
    are already in the Overture file we download; the list in
-   `scripts/places/categories.ts` drops them. Shops are a larger data
-   question (which icons, how the map stays readable, what the AI builder
-   offers) and are **parked for now** (2026-12-20).
+   `scripts/places/categories.ts` dropped them. **Fixed 2026-12-21**: see
+   "Shops" below.
 2. **Overture misses real places**, about a quarter of downtown, including
    restaurants and cafes. **Fixed** by reading OpenStreetMap's venues from the
    Geofabrik BC extract ([scripts/places/osm.ts](../scripts/places/osm.ts)).
@@ -177,6 +176,43 @@ were already in the plan and carry the same question.
 The check script was a one-off and is not in the repo. To repeat it: OSM
 venues in the box from `readOsmVenues`, then match them by name within 150 m
 against `.places/victoria/<release>/places.jsonl` from a dry run.
+
+### Shops (built 2026-12-21)
+
+**Decided 2026-12-21: neutral, like Google Maps.** Every real shop is on the map
+and in search, and nothing tells the AI builder to avoid any kind. Sometimes a
+supermarket is the right place to go.
+
+- **What is in.** Greater Victoria went from about 150 shops to 3,274, in two
+  categories: `shop` (2,873) and `grocery` (401: supermarkets, convenience
+  stores, butchers and other food shops). `grocery` is separate so the "food"
+  mood can offer it.
+- **What is out.** Services (hairdressers, car repair, laundries), which are not
+  shops; Overture's `building_supply_store`, mostly contractors; its bare
+  `shopping` label, mostly not shops; wreckers; and adult stores, in line with
+  the adult venues already left out.
+- **Icons.** Eight joined the pack (supermarket, convenience store, clothing,
+  electronics, sporting goods, bike shop, florist, gift shop). Shops without
+  their own (shoes, jewellery, pharmacies, hardware) show the shopping bag.
+- **The AI builder.** The mood still picks the first 20 places. When the person
+  also writes what they want, the nearest open place of every other kind is
+  offered too, so "grocery run" works under any mood.
+- **Fair ranking.** Shops are scored like everything else. Scores often tie, and
+  the database put the newest row first, which favoured shops. A fixed fraction
+  from the place's id now settles ties.
+- **Seeing them all.** One downtown tile holds over 700 places, so a view of four
+  tiles or fewer loads up to 1,500 instead of 500 (`convex/places.ts`). A busy
+  downtown view is about 270 KB.
+- **First import.** The count check skips shops while a region has no `grocery`
+  rows, so Metro Vancouver's first import with shops is not blocked.
+
+**If people say the map is cluttered.** Clutter was accepted on 2026-12-21. If
+feedback says otherwise, organise the places rather than remove them. The first
+idea is to group them by area: find neighbourhood or district boundaries
+(Overture's `divisions` theme, OpenStreetMap, or city open data; none checked
+yet) and show one marker per area until the user zooms in. Smaller steps to try
+first: hide the dots of lower-ranked places at middle zooms, or add a filter by
+kind.
 
 ### Opening hours and liquor hours (phase 3, built 2026-12-21)
 

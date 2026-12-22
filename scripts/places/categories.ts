@@ -1,5 +1,5 @@
 // Maps Overture's category tree onto Rally's (lib/places.ts). The longest
-// matching prefix wins; null means "not somewhere Rally sends people". Anything
+// matching prefix wins; null means "left out". Anything
 // unlisted is dropped, so a new upstream category can never appear by surprise.
 //
 // Parks, courts, playgrounds, beaches and viewpoints are dropped here on
@@ -57,14 +57,33 @@ const OVERTURE_CATEGORIES: Record<string, string | null> = {
   "education/place_of_learning/college_university": "study",
   "education/educational_facility/campus_building/student_union": "study",
 
+  // Every real shop is listed, whatever it sells: Rally reports what is there
+  // (places-data.md). Plain "shopping" stays out, since most of those records are
+  // not shops, and so do the kinds that are mostly contractors or wreckers.
+  "shopping/convenience_store": "grocery",
+  "shopping/department_store": "shop",
+  "shopping/discount_store": "shop",
+  "shopping/superstore": "shop",
+  "shopping/warehouse_club_store": "shop",
+  "shopping/fashion_and_apparel_store": "shop",
+  "shopping/food_and_beverage_store": "grocery",
+  "shopping/food_and_beverage_store/beer_wine_spirits_store": "shop",
+  "shopping/food_and_beverage_store/liquor_store": "shop",
+  "shopping/food_and_beverage_store/tobacco_shop": "shop",
+  "shopping/food_and_beverage_store/vitamin_and_supplement_store": "shop",
+  "shopping/vehicle_dealer": "shop",
+  "shopping/vehicle_dealer/auto_dealer/auto_leasing": null,
   "shopping/market": "market",
   "shopping/market/health_market": null,
   "shopping/second_hand_store/flea_market": "market",
-  "shopping/second_hand_store/second_hand_clothing_store": "shop",
+  "shopping/second_hand_store": "shop",
+  "shopping/second_hand_store/junkyard": null,
   "shopping/shopping_mall": "shop",
-  "shopping/specialty_store/books_music_and_video_store": "shop",
+  "shopping/specialty_store": "shop",
+  "shopping/specialty_store/adult_store": null,
+  "shopping/specialty_store/hardware_home_and_garden_store/building_supply_store": null,
+  "shopping/specialty_store/hardware_home_and_garden_store/building_supply_store/lumber_store": "shop",
   "shopping/specialty_store/books_music_and_video_store/newspaper_and_magazines_store": null,
-  "shopping/specialty_store/toys_and_games_store": "shop",
 
   "sports_and_recreation/park/water_park": "games",
   "sports_and_recreation/recreational_equipment_rental": "sports",
@@ -119,9 +138,12 @@ export const OSM_CLASSES: Record<string, string> = {
 /**
  * OpenStreetMap venue tags (read directly, not through Overture) and the Rally
  * category each becomes. They fill places Overture lacks (places-data.md,
- * "Why places are missing"). Shops are limited to the kinds Overture already
- * gives us, until the shop question is settled.
+ * "Why places are missing"). Services that OpenStreetMap files under "shop"
+ * (hairdressers, car repair, laundries, estate agents) are not shops.
  */
+const osmShops = (category: string, kinds: string) =>
+  Object.fromEntries(kinds.split(" ").map((kind) => [kind, category]));
+
 export const OSM_VENUE_TAGS: Record<string, Record<string, string>> = {
   amenity: {
     restaurant: "restaurant",
@@ -147,14 +169,27 @@ export const OSM_VENUE_TAGS: Record<string, Record<string, string>> = {
     pastry: "bakery",
     confectionery: "ice_cream",
     ice_cream: "ice_cream",
+    chocolate: "ice_cream",
     deli: "fast_food",
-    books: "shop",
-    music: "shop",
-    video_games: "shop",
-    games: "shop",
-    toys: "shop",
-    second_hand: "shop",
-    mall: "shop",
+    ...osmShops(
+      "grocery",
+      "supermarket convenience grocery greengrocer butcher seafood cheese dairy farm food frozen_food health_food " +
+        "spices tea coffee pasta general",
+    ),
+    ...osmShops(
+      "shop",
+      "alcohol wine beverages tobacco e-cigarette cannabis nutrition_supplements " +
+        "mall department_store variety_store wholesale second_hand charity antiques pawnbroker " +
+        "clothes shoes jewelry watches bag boutique fashion_accessories leather bridal baby_goods optician " +
+        "books music video video_games games toys collector model musical_instrument art craft frame fabric sewing wool " +
+        "stationery party gift florist " +
+        "electronics computer mobile_phone hifi camera photo " +
+        "bicycle sports outdoor skate scuba_diving fishing hunting surf ski golf " +
+        "hardware doityourself paint houseware kitchen household_linen furniture bed carpet flooring lighting " +
+        "interior_decoration window_blind appliance vacuum_cleaner garden_centre bathroom_furnishing " +
+        "pet chemist cosmetics perfumery medical_supply hearing_aids herbalist " +
+        "car motorcycle boat caravan car_parts tyres",
+    ),
   },
   leisure: {
     fitness_centre: "sports",
@@ -352,8 +387,24 @@ const OVERTURE_ICONS: Record<string, string> = {
   college_university: "university",
   student_union: "student-union",
   community_center: "community-centre",
-  // Shop
+  // Shop. The rest (shoes, jewellery, pharmacies, hardware...) have no icon of
+  // their own and use the category's shopping bag.
   shopping_mall: "mall",
+  grocery_store: "supermarket",
+  superstore: "supermarket",
+  warehouse_club_store: "supermarket",
+  convenience_store: "convenience-store",
+  clothing_store: "clothing",
+  fashion_boutique: "clothing",
+  electronics_store: "electronics",
+  sporting_goods_store: "sporting-goods",
+  bike_store: "bike-shop",
+  florist: "florist",
+  flowers_and_gifts_store: "gift-shop",
+  gift_shop: "gift-shop",
+  souvenir_store: "gift-shop",
+  arts_crafts_and_hobby_store: "craft-hobby",
+  second_hand_store: "thrift-vintage",
   books_music_and_video_store: "books-records",
   video_game_store: "toys-games",
   toys_and_games_store: "toys-games",
@@ -437,7 +488,38 @@ const OSM_VENUE_ICONS: Record<string, string> = {
   games: "toys-games",
   toys: "toys-games",
   second_hand: "thrift-vintage",
+  charity: "thrift-vintage",
+  antiques: "thrift-vintage",
   mall: "mall",
+  supermarket: "supermarket",
+  grocery: "supermarket",
+  convenience: "convenience-store",
+  clothes: "clothing",
+  boutique: "clothing",
+  bridal: "clothing",
+  electronics: "electronics",
+  computer: "electronics",
+  mobile_phone: "electronics",
+  hifi: "electronics",
+  camera: "electronics",
+  sports: "sporting-goods",
+  outdoor: "sporting-goods",
+  skate: "sporting-goods",
+  scuba_diving: "sporting-goods",
+  fishing: "sporting-goods",
+  hunting: "sporting-goods",
+  surf: "sporting-goods",
+  ski: "sporting-goods",
+  golf: "sporting-goods",
+  bicycle: "bike-shop",
+  florist: "florist",
+  gift: "gift-shop",
+  chocolate: "candy",
+  craft: "craft-hobby",
+  fabric: "craft-hobby",
+  sewing: "craft-hobby",
+  wool: "craft-hobby",
+  model: "craft-hobby",
   fitness_centre: "gym",
   bowling_alley: "bowling",
   escape_game: "escape-room",

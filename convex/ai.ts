@@ -20,6 +20,8 @@ const GMI_URL = "https://api.gmi-serving.com/v1/chat/completions";
 const MAX_PLAN_RADIUS_METERS = 8_000;
 /** A place must stay open this long after the plan is made. */
 const PLAN_WINDOW_MINUTES = 60;
+/** Nearest places looked through for one of every kind. */
+const KINDS_SEARCHED = 400;
 /** Outside every imported region; Rally's cities are all on Pacific time today. */
 const DEFAULT_TIME_ZONE = "America/Vancouver";
 
@@ -79,13 +81,37 @@ export const buildNotion = action({
     // with unknown hours stay in (places-data.md phase 3).
     const timeZone = placeRegionAt(args.lat, args.lng)?.timeZone ?? DEFAULT_TIME_ZONE;
     const now = new Date();
-    const open = closest.filter((p) => !closedDuring(p.openingHours, now, PLAN_WINDOW_MINUTES, timeZone));
-    if (closest.length > 0 && open.length === 0) {
+    const isOpen = (p: { openingHours?: string }) =>
+      !closedDuring(p.openingHours, now, PLAN_WINDOW_MINUTES, timeZone);
+    const open = closest.filter(isOpen);
+
+    // Someone who wrote what they want may mean a kind of place their mood does
+    // not cover ("grocery run"). Offer the nearest of every other kind too, and
+    // let the model judge: no kind of place is ruled out.
+    const others: typeof closest = [];
+    if (args.freeText.trim()) {
+      const anywhere = await ctx.runQuery(api.places.nearby, {
+        lat: args.lat,
+        lng: args.lng,
+        radiusMeters: placeRadius,
+        limit: KINDS_SEARCHED,
+      });
+      const kinds = new Set<string>();
+      for (const p of anywhere) {
+        const kind = p.icon ?? p.category;
+        if (kinds.has(kind) || !isOpen(p)) continue;
+        kinds.add(kind);
+        others.push(p);
+      }
+    }
+    if (closest.length > 0 && open.length === 0 && others.length === 0) {
       throw new Error("Every place Rally knows around here looks closed right now. Try a wider radius or another mood.");
     }
     // Downtown, the closest few are whatever shares the block. Offer the most
     // notable of a wider set instead.
-    const places = [...open].sort((a, b) => (b.rank ?? 0) - (a.rank ?? 0)).slice(0, 20);
+    const notable = [...open].sort((a, b) => (b.rank ?? 0) - (a.rank ?? 0)).slice(0, 20);
+    const offered = new Set(notable.map((p) => p._id));
+    const places = [...notable, ...others.filter((p) => !offered.has(p._id))];
 
     // The fixtures stand in for an empty table in Victoria. Anywhere else they
     // would send people to another city, so say there is nothing to offer.
@@ -98,7 +124,7 @@ export const buildNotion = action({
       places.length > 0
         ? places.map(
             (p) =>
-              `- ${p.name} [${p.category}${p.address ? `, ${p.address}` : ""}] (lat=${p.lat}, lng=${p.lng}, ${p.distanceMeters} m away)`,
+              `- ${p.name} [${p.category}${p.icon && p.icon !== p.category ? `, ${p.icon}` : ""}${p.address ? `, ${p.address}` : ""}] (lat=${p.lat}, lng=${p.lng}, ${p.distanceMeters} m away)`,
           )
         : fixtures.map((v) => `- ${v.name} (lat=${v.lat}, lng=${v.lng})`)
     ).join("\n");
@@ -111,7 +137,8 @@ Current time: ${new Date().toISOString()}.
 Nearby active users to choose from (pick 2-5 who best fit the mood):
 ${candidateLines}
 
-Real nearby places to choose from (pick exactly one; copy its name and coordinates verbatim):
+Real nearby places to choose from (pick exactly one; copy its name and coordinates verbatim).
+Any kind of place can be the right one, shops and supermarkets included. If the extra detail asks for or implies a kind of place, choose that kind; otherwise choose what fits the mood:
 ${venueLines}
 
 Reply with ONLY a JSON object, no other text, matching exactly this shape:

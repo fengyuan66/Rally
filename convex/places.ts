@@ -28,10 +28,16 @@ import {
 // spends this much database bandwidth, so it is also the cost dial.
 const VIEW_MAX_PLACES = 500;
 const MIN_PLACES_PER_TILE = 5;
+// Zoomed in this far, every place should show: downtown Victoria has over 700
+// in one tile since shops joined (2026-12-21).
+const CLOSE_VIEW_TILES = 4;
+const CLOSE_VIEW_MAX_PLACES = 1500;
 
 const DEFAULT_NEARBY_LIMIT = 40;
 const MAX_NEARBY_LIMIT = 400;
 const NEARBY_PLACES_PER_TILE = 150;
+// The tiles right around the user, where a busy one holds hundreds.
+const NEARBY_CLOSE_PLACES_PER_TILE = 400;
 // Rings of ~800 m tiles walked outward from the user before falling back to
 // the best-ranked places of the wider area.
 const NEARBY_MAX_RINGS = 5;
@@ -64,7 +70,9 @@ export const inView = query({
   handler: async (ctx, range) => {
     const count = tileCount(range);
     if (!(count > 0 && count <= MAX_TILES_PER_VIEW)) return [];
-    const perTile = Math.max(MIN_PLACES_PER_TILE, Math.ceil(VIEW_MAX_PLACES / count));
+    const close = range.level === 15 && count <= CLOSE_VIEW_TILES;
+    const budget = close ? CLOSE_VIEW_MAX_PLACES : VIEW_MAX_PLACES;
+    const perTile = Math.max(MIN_PLACES_PER_TILE, Math.ceil(budget / count));
     const tiles = await Promise.all(
       tileKeysInRange(range).map((key) => placesInTile(ctx, range.level, key, perTile)),
     );
@@ -121,7 +129,8 @@ export const nearby = query({
           if (Math.max(Math.abs(dx), Math.abs(dy)) === ring) keys.push(tileKey(center.x + dx, center.y + dy));
         }
       }
-      const tiles = await Promise.all(keys.map((key) => placesInTile(ctx, 15, key, NEARBY_PLACES_PER_TILE)));
+      const perTile = ring <= 1 ? NEARBY_CLOSE_PLACES_PER_TILE : NEARBY_PLACES_PER_TILE;
+      const tiles = await Promise.all(keys.map((key) => placesInTile(ctx, 15, key, perTile)));
       tiles.forEach(collect);
       // The next ring can still hold something closer than this ring's far
       // side, so only count what is nearer than anything left unread.

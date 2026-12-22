@@ -1217,7 +1217,7 @@
   "shape": "place",
   "day": "#967107",
   "night": "#eec55e",
-  "hasPlaceData": false
+  "hasPlaceData": true
  },
  {
   "id": "washroom",
@@ -1338,5 +1338,85 @@
   "day": "#244151",
   "night": "#c4dce8",
   "hasPlaceData": false
+ },
+ {
+  "id": "supermarket",
+  "name": "Supermarket",
+  "category": "shop",
+  "categoryName": "Shop",
+  "shape": "place",
+  "day": "#967107",
+  "night": "#eec55e",
+  "hasPlaceData": true
+ },
+ {
+  "id": "convenience-store",
+  "name": "Convenience store",
+  "category": "shop",
+  "categoryName": "Shop",
+  "shape": "place",
+  "day": "#967107",
+  "night": "#eec55e",
+  "hasPlaceData": true
+ },
+ {
+  "id": "clothing",
+  "name": "Clothing",
+  "category": "shop",
+  "categoryName": "Shop",
+  "shape": "place",
+  "day": "#967107",
+  "night": "#eec55e",
+  "hasPlaceData": true
+ },
+ {
+  "id": "electronics",
+  "name": "Electronics",
+  "category": "shop",
+  "categoryName": "Shop",
+  "shape": "place",
+  "day": "#967107",
+  "night": "#eec55e",
+  "hasPlaceData": true
+ },
+ {
+  "id": "sporting-goods",
+  "name": "Sporting goods",
+  "category": "shop",
+  "categoryName": "Shop",
+  "shape": "place",
+  "day": "#967107",
+  "night": "#eec55e",
+  "hasPlaceData": true
+ },
+ {
+  "id": "bike-shop",
+  "name": "Bike shop",
+  "category": "shop",
+  "categoryName": "Shop",
+  "shape": "place",
+  "day": "#967107",
+  "night": "#eec55e",
+  "hasPlaceData": true
+ },
+ {
+  "id": "florist",
+  "name": "Florist",
+  "category": "shop",
+  "categoryName": "Shop",
+  "shape": "place",
+  "day": "#967107",
+  "night": "#eec55e",
+  "hasPlaceData": true
+ },
+ {
+  "id": "gift-shop",
+  "name": "Gift shop",
+  "category": "shop",
+  "categoryName": "Shop",
+  "shape": "place",
+  "day": "#967107",
+  "night": "#eec55e",
+  "hasPlaceData": true
  }
 ]

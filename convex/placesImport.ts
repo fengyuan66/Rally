@@ -148,7 +148,9 @@ export const mergeBatch = internalMutation({
               .withIndex("by_source_and_source_id", (q) =>
                 q.eq("source", place.source).eq("sourceId", place.sourceId),
               )
-              .unique()
+              // Not unique(): a retired row and the row that took over its place
+              // can share a key.
+              .first()
           )?._id;
         const fields = {
           ...place,

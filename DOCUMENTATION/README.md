@@ -50,7 +50,8 @@ the summary:
   on the dev deployment only. Victoria and Metro Vancouver run on a bulk import.
   Phase 3 adds the OpenStreetMap venues Overture lacks, opening hours, liquor
   service hours and a Data sources page; Victoria has it, Metro Vancouver gets it
-  at its next monthly import. Shops beyond the current list are parked.
+  at its next monthly import. Every kind of shop is in too (2026-12-21), with a
+  plan for grouping places by area if people find the map cluttered.
   Production stays empty until the dev data is right. The monthly job is on, for
   dev only.
 

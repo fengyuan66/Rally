@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
 import { PLACE_CATEGORIES } from "../../lib/places.ts";
-import { MAPPED_ICONS } from "./categories.ts";
+import { MAPPED_ICONS, categoryForOsmVenue, categoryForOverture, iconForOsmVenue, iconForOverture } from "./categories.ts";
 import {
   comparePlaces,
   placesFromOsm,
@@ -112,7 +112,7 @@ test("a chain ranks below a local place, including its renamed branches", () => 
     overtureRow("local", "Subwayfarer Cafe", at(5)),
   ];
   const rank = (branches: number) =>
-    Object.fromEntries(placesFromOverture(rows, branches).places.map((p) => [p.sourceId, p.rank]));
+    Object.fromEntries(placesFromOverture(rows, branches).places.map((p) => [p.sourceId, Math.floor(p.rank)]));
   const strict = rank(4);
   assert.ok(strict.s0 < strict.local);
   assert.equal(strict.s4, strict.s0);
@@ -161,4 +161,36 @@ test("every icon the import or a category names is in the icon pack", () => {
   const icons = [...MAPPED_ICONS, ...PLACE_CATEGORIES.map((c) => c.icon)];
   const missing = icons.filter((icon) => !existsSync(`public/place-icons/day/${icon}.svg`));
   assert.deepEqual(missing, []);
+});
+
+test("every real shop is listed; services and mislabelled trades are not", () => {
+  const overture = (path: string) => [categoryForOverture(path.split("/")), iconForOverture(path.split("/"))];
+  assert.deepEqual(overture("shopping/food_and_beverage_store/grocery_store"), ["grocery", "supermarket"]);
+  assert.deepEqual(overture("shopping/convenience_store"), ["grocery", "convenience-store"]);
+  assert.deepEqual(overture("shopping/fashion_and_apparel_store/clothing_store/mens_clothing_store"), ["shop", "clothing"]);
+  // No icon of its own: the category's shopping bag, not the clothing icon.
+  assert.deepEqual(overture("shopping/fashion_and_apparel_store/shoe_store"), ["shop", undefined]);
+  assert.deepEqual(overture("shopping/specialty_store/sporting_goods_store/bike_store"), ["shop", "bike-shop"]);
+  for (const path of [
+    "shopping",
+    "shopping/second_hand_store/junkyard",
+    "shopping/specialty_store/adult_store",
+    "shopping/specialty_store/hardware_home_and_garden_store/building_supply_store",
+  ]) {
+    assert.equal(categoryForOverture(path.split("/")), null, path);
+  }
+  assert.equal(categoryForOsmVenue({ shop: "supermarket" }), "grocery");
+  assert.equal(iconForOsmVenue({ shop: "bicycle" }), "bike-shop");
+  assert.equal(categoryForOsmVenue({ shop: "hairdresser" }), null);
+});
+
+test("an OSM venue Overture has since picked up hands over its row", () => {
+  const { places } = placesFromOverture(
+    [overtureRow("new", "Corner Grocer", { hierarchy: ["shopping", "convenience_store"] })],
+    4,
+  );
+  const old = { _id: "row1", source: "osm", sourceId: "node/1", name: "Corner Grocer", category: "shop", lat: places[0].lat, lng: places[0].lng, region: "victoria", hash: "x" };
+  const { changes, adopted } = comparePlaces([old], places, none, DEC);
+  assert.equal(adopted, 1);
+  assert.deepEqual(changes.map((change) => [change.op, change.existingId]), [["upsert", "row1"]]);
 });

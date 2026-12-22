@@ -31,7 +31,7 @@ const ADOPT_UNIQUE_METERS = 500;
 /** The same, for libraries, whose branch names differ between the sources. */
 const ADOPT_LIBRARY_METERS = 100;
 const CHAIN_RANK_PENALTY = 15;
-const CHAIN_CATEGORIES = new Set(["cafe", "restaurant", "fast_food", "bakery", "ice_cream", "bar", "sports"]);
+const CHAIN_CATEGORIES = new Set(["cafe", "restaurant", "fast_food", "bakery", "ice_cream", "bar", "sports", "shop", "grocery"]);
 
 export interface OvertureRow {
   id: string;
@@ -173,9 +173,19 @@ class Grid<T extends Point> {
   }
 }
 
+/**
+ * Ranks move in steps of five, so ties are common, and the database settles a
+ * tie by age: the newest kind of place would crowd out the others. A fixed
+ * fraction from the place's id settles it without favouring any kind.
+ */
+function tieBreak(sourceId: string): number {
+  return (createHash("sha1").update(sourceId).digest().readUInt16BE(0) % 100) / 100;
+}
+
 function finish(place: Omit<Place, "hash">): Place {
   const rounded = {
     ...place,
+    rank: Math.floor(place.rank) + tieBreak(place.sourceId),
     name: place.name.trim().replace(/\s+/g, " ").slice(0, 200),
     lat: Number(place.lat.toFixed(6)),
     lng: Number(place.lng.toFixed(6)),
@@ -580,6 +590,9 @@ function adoptOldRows(oldRows: ExistingPlace[], candidates: Place[]): Map<string
   return adopted;
 }
 
+/** What OpenStreetMap supplies through Overture's base theme: parks, courts, washrooms... */
+export const OSM_BASE_CATEGORIES = new Set(Object.values(OSM_CLASSES));
+
 export function comparePlaces(
   existing: ExistingPlace[],
   incoming: Place[],
@@ -588,8 +601,12 @@ export function comparePlaces(
 ): { changes: StagedChange[]; unchanged: number; adopted: number } {
   const existingByKey = new Map(existing.map((row) => [placeKey(row), row]));
   const incomingKeys = new Set(incoming.map(placeKey));
+  // Also OpenStreetMap venues Overture has since picked up, or the place would
+  // show twice until the old row's month of grace is over.
+  const replaceable = (row: ExistingPlace) =>
+    !row.region || (row.source === "osm" && !OSM_BASE_CATEGORIES.has(row.category));
   const adopted = adoptOldRows(
-    existing.filter((row) => !row.region && !incomingKeys.has(placeKey(row))),
+    existing.filter((row) => replaceable(row) && !incomingKeys.has(placeKey(row))),
     incoming.filter((place) => place.source === "overture" && !existingByKey.has(placeKey(place))),
   );
   const adoptedIds = new Set(adopted.values());

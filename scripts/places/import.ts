@@ -26,10 +26,10 @@ import { parseArgs } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { PLACE_REGIONS, inBounds, type PlaceRegion } from "../../lib/placeRegions.ts";
 import { tileKey, tileRange } from "../../lib/placeTiles.ts";
-import { OSM_CLASSES } from "./categories.ts";
 import { extractRegion, latestRelease, type Extract } from "./overture.ts";
 import {
   MAX_SHIFT,
+  OSM_BASE_CATEGORIES,
   comparePlaces,
   countBy,
   suspiciousShifts,
@@ -38,8 +38,6 @@ import {
 } from "./transform.ts";
 
 const OUTPUT_DIR = ".places";
-/** What OpenStreetMap supplied before venues: parks, courts, washrooms... */
-const OSM_BASE_CATEGORIES = new Set(Object.values(OSM_CLASSES));
 const CONVEX_CLI = join("node_modules", "convex", "bin", "main.js");
 
 interface Options {
@@ -180,7 +178,13 @@ async function importRegion(region: PlaceRegion, { release, rollback, dryRun, fo
     if (!venuesBefore && venueIds.size > 0) {
       console.log(`First import with OpenStreetMap venues: the ${venueIds.size} added are left out of the count check.`);
     }
-    const problems = suspiciousShifts(covered ? existing : [], measured);
+    // The same for the first import with every kind of shop (2026-12-21).
+    // "grocery" only exists since then, so its absence marks an older import.
+    const shopsBefore = existing.some((row) => row.region && row.category === "grocery");
+    const comparable = <T extends { category: string }>(items: T[]) =>
+      shopsBefore ? items : items.filter(({ category }) => category !== "shop" && category !== "grocery");
+    if (!shopsBefore) console.log("First import with every kind of shop: shops are left out of the count check.");
+    const problems = suspiciousShifts(covered ? comparable(existing) : [], comparable(measured));
     if (problems.length > 0) {
       console.error(`Counts look wrong (limit ${MAX_SHIFT * 100}%):\n  ${problems.join("\n  ")}`);
       if (!force && !dryRun) {
