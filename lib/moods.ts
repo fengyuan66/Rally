@@ -6,7 +6,7 @@ export interface Mood {
   label: string;
 }
 
-// Shared by the mood chip bar, the map filter, and the AI prompt in convex/ai.ts
+// Shared by the mood chip bar, the map filter, and the robots in convex/robots.ts
 // so all three always agree on what a "mood" is.
 export const MOODS: Mood[] = [
   { id: "food", emoji: "🍜", label: "food" },

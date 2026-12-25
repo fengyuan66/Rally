@@ -87,6 +87,8 @@ async function fallThrough(ctx: MutationCtx, notion: Doc<"notions">) {
       link: handIsUp ? "/lobby" : `/notion/${notion._id}`,
     });
   }
+  // Nobody ever said yes to a robot's idea: it goes away without a fuss.
+  if (notion.awaitingOwner) return;
   // Their invite has just gone from the inbox, so say why.
   for (const invite of unanswered) {
     await notify(ctx, {

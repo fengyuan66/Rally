@@ -8,6 +8,7 @@ import { ensureCheckIn, markNoShows } from "./checkins";
 import { sendInvite, withdrawInvites } from "./invites";
 import { addMember, assertNotEnded, memberCount } from "./membership";
 import { setMinimum } from "./planMinimum";
+import { isRobotPlace } from "./robotPlaces";
 import {
   digestsMatch,
   hashJoinPassword,
@@ -120,7 +121,8 @@ function hashOrThrow(password: string) {
   return { salt, hash: hashJoinPassword(password, salt) };
 }
 
-async function insertNotion(
+/** Every Notion is made here. convex/robots.ts calls it too, with `awaitingOwner`. */
+export async function insertNotion(
   ctx: MutationCtx,
   args: {
     title: string;
@@ -134,6 +136,8 @@ async function insertNotion(
     type: "public" | "private" | "business";
     origin: "ai" | "user";
     createdBy: Id<"users">;
+    /** `createdBy` is a robot, so nobody is in the plan until the first yes. */
+    awaitingOwner?: true;
     invitedUserIds: Id<"users">[];
     startsAt?: number;
     endsAt?: number;
@@ -206,6 +210,7 @@ async function insertNotion(
     origin: args.origin,
     state: "open",
     createdBy: args.createdBy,
+    awaitingOwner: args.awaitingOwner,
     createdAt: Date.now(),
     startsAt: args.startsAt,
     endsAt: args.endsAt,
@@ -222,13 +227,15 @@ async function insertNotion(
     joinPassword: args.joinPassword ? hashOrThrow(args.joinPassword) : undefined,
   });
 
-  await ctx.db.insert("members", {
-    notionId,
-    userId: args.createdBy,
-    role: "owner",
-    joinedAt: Date.now(),
-  });
-  await ensureCheckIn(ctx, notionId, args.createdBy);
+  if (!args.awaitingOwner) {
+    await ctx.db.insert("members", {
+      notionId,
+      userId: args.createdBy,
+      role: "owner",
+      joinedAt: Date.now(),
+    });
+    await ensureCheckIn(ctx, notionId, args.createdBy);
+  }
 
   if ((args.minYeses === undefined) !== (args.answerBy === undefined)) {
     throw new ConvexError("A minimum number of people needs a time to answer by.");
@@ -369,6 +376,8 @@ export const get = query({
       .query("notionInvites")
       .withIndex("by_notion_and_to_user", (q) => q.eq("notionId", notionId).eq("toUserId", userId))
       .unique();
+    // A robot's plan nobody has joined yet exists only for the people it invited.
+    if (notion.awaitingOwner && myInvite?.state !== "pending") return null;
     let pendingRequestCount = 0;
     if (isOwner) {
       const pending = await ctx.db
@@ -404,8 +413,10 @@ export const get = query({
       pendingInviteCount: waiting.length,
       // Why the caller may not join (convex/access.ts), or null.
       joinRefusal: refusal,
-      // Decides whether to show the safety note before joining.
-      hasStrangers: hasStrangers(circle, memberRows.map((m) => m.userId)),
+      // Decides whether to show the safety note before joining. With nobody in it
+      // yet, a robot's plan may still bring strangers.
+      hasStrangers:
+        notion.awaitingOwner === true || hasStrangers(circle, memberRows.map((m) => m.userId)),
       enterPoint: await resolvePoint(notion.enterPinId),
       exitPoint: await resolvePoint(notion.exitPinId),
     };
@@ -421,10 +432,10 @@ export const create = mutation({
   },
 });
 
-// Same insert logic, callable from the ai.ts action (actions can't touch
-// ctx.db directly) — the AI Notion builder's insert path. `createdBy` is an
-// argument here because the action already resolved it from ctx.auth, and
-// internal functions aren't reachable from a client.
+// Same insert logic, callable from an action (convex/sponsorship.ts), which can't
+// touch ctx.db directly. `createdBy` is an argument here because the action
+// already resolved it from ctx.auth, and internal functions aren't reachable from
+// a client.
 export const createInternal = internalMutation({
   args: { ...notionFields, createdBy: v.id("users"), sponsor: v.optional(sponsorValidator) },
   handler: insertNotion,
@@ -593,7 +604,7 @@ export const inviteePreview = query({
       .query("notions")
       .withIndex("by_invite_code", (q) => q.eq("inviteCode", normalizeInviteCode(code)))
       .unique();
-    if (!notion) return null;
+    if (!notion || notion.awaitingOwner) return null;
 
     const count = await memberCount(ctx, notion._id);
     const membership = await ctx.db
@@ -820,6 +831,9 @@ export const updateLocation = mutation({
       placeId: args.placeId,
       placeAddress: args.placeId ? args.placeAddress : undefined,
     });
+    // A robot only asks people to public places. If the owner moves its plan
+    // anywhere else, the robot's unanswered invites do not follow.
+    if (!(await isRobotPlace(ctx, args))) await withdrawInvites(ctx, args.notionId, "robot");
   },
 });
 
@@ -875,11 +889,13 @@ export const close = mutation({
   handler: async (ctx, { notionId }) => {
     await requireOwner(ctx, notionId);
     // Already closed, perhaps because it fell through: nobody is a no-show then.
-    if ((await ctx.db.get(notionId))?.state === "closed") return;
+    const notion = await ctx.db.get(notionId);
+    if (!notion || notion.state === "closed") return;
     await ctx.db.patch(notionId, { state: "closed" });
     // Closing the Notion is what settles the no-show question, so a member who
-    // arrived late still counts as arrived.
-    await markNoShows(ctx, notionId);
+    // arrived late still counts as arrived. A plan still short of its minimum was
+    // never on, so nobody missed it.
+    if (notion.planState !== "gathering") await markNoShows(ctx, notionId);
     await withdrawInvites(ctx, notionId);
   },
 });

@@ -113,7 +113,7 @@ const insertArgs = {
   addedBy: v.id("users"),
 };
 
-// Mirrors convex/ai.ts's buildNotion -> notions.createInternal pattern: the
+// Mirrors the convex/sponsorship.ts -> notions.createInternal pattern: the
 // action calls GMI, then hands each step off to this internal mutation.
 export const insertInternal = internalMutation({
   args: insertArgs,
@@ -125,7 +125,7 @@ export const insertInternal = internalMutation({
 export const generateItinerary = action({
   args: { notionId: v.id("notions") },
   returns: v.array(v.id("tripItems")),
-  // Same circular-inference issue as buildNotion in convex/ai.ts: this
+  // Same circular-inference issue as in convex/robots.ts: this
   // handler reads `internal`, whose type includes this module's own
   // exports, so the explicit Promise<...> return annotation is required.
   handler: async (ctx, args): Promise<Id<"tripItems">[]> => {
