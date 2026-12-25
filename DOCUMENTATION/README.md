@@ -24,6 +24,26 @@ Read in this order:
 5. **[places-data.md](places-data.md)** — where place data comes from: the
    ranked source list, and the bulk import, refresh and city-expansion plan.
    Phases 1 and 2 (Victoria, Metro Vancouver) are built. A sub-document of `map.md`.
+6. **[command-ontology.md](command-ontology.md)** — the concept for Rally's
+   automatic side: the Lobby, where people and AI
+   robots form Notions and invite each other. Built on the web. A sub-document of
+   `plan.md`.
+7. **[supervision-mode.md](supervision-mode.md)** — the concept for sharing your
+   plan with someone you trust, who follows along like air traffic control. Built
+   on the web. A sub-document of `plan.md`.
+8. **[safehand.md](safehand.md)** — the concept for an optional alarm that tells
+   someone you trust if you do not return or respond. Built on the web, and
+   [safehand-limits.md](safehand-limits.md) lists how it can fail. A sub-document
+   of `plan.md`.
+9. **[vision-notes.md](vision-notes.md)** — the original messages behind these
+   concepts, word for word. A record, not a spec.
+10. **[rate-limits.md](rate-limits.md)** — every limit in one place: ours and those of the
+    companies Rally uses, and what still has none. A sub-document of `plan.md`.
+11. **[ai-worker.md](ai-worker.md)** — how well the AI does its job: its report card, weak spots
+    and what to try next. Kept apart from the hard rules in the documents above. A sub-document
+    of `plan.md`.
+12. **[site-plan.md](site-plan.md)** — closed: the job list and log of
+    the round that built the three concepts above. Nothing open is left in it, so it can be deleted.
 
 ## Where things live
 
@@ -33,7 +53,7 @@ Read in this order:
 | Root agent instructions | [`CLAUDE.md`](../CLAUDE.md), [`AGENTS.md`](../AGENTS.md) | Read automatically from the repo root by Claude Code and other coding agents; both just point back into this folder for full project context. Their top section is Convex-managed — edit only below the `<!-- convex-ai-end -->` marker, or a re-run of `npx convex ai-files install` won't touch your addition but a manual re-copy might clobber it. |
 | Brainstorm board source | [`ExcalidrawPlan.svg`](../ExcalidrawPlan.svg), [`Daydream.excalidraw`](../Daydream.excalidraw) | Binary/vector source assets rather than prose docs; `plan.md` §1 links to the SVG as its source. Left at repo root next to the other project-level files. |
 
-## Current status (as of 2026-12-19)
+## Current status (as of 2026-12-25)
 
 See `plan.md` §6 for the authoritative, per-milestone detail — this is just
 the summary:
@@ -43,6 +63,11 @@ the summary:
   the expanded lobby, Discord outside connections, opt-in contact sharing).
   What's left is not code: real-user validation of the core loop, and a
   mobile (React Native) go/no-go decision backed by that evidence.
+- **Lobby, Supervision mode, Safehand:** 🚧 built on the web and merged locally
+  (2026-12-25), with the robots, the helper, copying a plan and "Afterwards". Walked through
+  end to end the same day. Left: alert keys and a test on real phones.
+- **The AI worker (`ai-worker.md`):** 🚧 tracked separately. Does well on Groq (tests
+  only). The AI for the real site is not set up yet; GMI Cloud is the plan.
 - **Co-create map (`collabmap.md`):** CM1–CM4 built; **CM6** (owner-movable
   meeting place + ENTER/EXIT points with green/red halos) ✅. CM5 polish is the
   remaining open phase.
@@ -54,6 +79,9 @@ the summary:
   plan for grouping places by area if people find the map cluttered.
   Production stays empty until the dev data is right. The monthly job is on, for
   dev only.
+- **Friends, invites and safety rules:** ✅ built 2026-12-24 (`plan.md` §6, M5).
+- **Command Ontology (`command-ontology.md`):** ✅ built 2026-12-25, final
+  walkthrough done.
 
 ## Keeping these docs current
 

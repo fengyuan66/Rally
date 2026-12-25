@@ -229,6 +229,9 @@ line on the map. "View on map" affordance for geotagged vote options.
 ordered path on the room map, and clicking a geotagged vote option pans the
 map to it.
 
+The path and "View on map" were finished on 2026-12-24. Linking a stop to an
+existing map pin is still not built.
+
 ### CM5 — Polish ⬜
 Per-creator color/attribution on features. Visibility toggles per
 layer-list row. Revisit the deferred items in §5 based on real usage
