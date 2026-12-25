@@ -784,6 +784,15 @@ export default defineSchema({
       v.literal("active"),
       v.literal("ended"),
     ),
+    // Why it ended. "plan_over" and "left" still leave time to report "home safe".
+    endReason: v.optional(
+      v.union(
+        v.literal("stopped"),
+        v.literal("plan_over"),
+        v.literal("left"),
+        v.literal("not_friends"),
+      ),
+    ),
     // Off unless the supervised person turns it on.
     shareLocation: v.boolean(),
     createdAt: v.number(),

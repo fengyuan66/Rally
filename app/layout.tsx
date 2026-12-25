@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { ConvexClientProvider } from "./ConvexClientProvider";
 import { AuthGate } from "@/components/AuthGate";
+import { SupervisionBar } from "@/components/SupervisionBar";
 
 export const metadata: Metadata = {
   title: "Rally",
@@ -13,7 +14,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en">
       <body>
         <ConvexClientProvider>
-          <AuthGate>{children}</AuthGate>
+          <AuthGate>
+            {children}
+            <SupervisionBar />
+          </AuthGate>
         </ConvexClientProvider>
       </body>
     </html>
