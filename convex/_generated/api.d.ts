@@ -9,6 +9,7 @@
  */
 
 import type * as access from "../access.js";
+import type * as afterwards from "../afterwards.js";
 import type * as ai from "../ai.js";
 import type * as auth from "../auth.js";
 import type * as availability from "../availability.js";
@@ -69,6 +70,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   access: typeof access;
+  afterwards: typeof afterwards;
   ai: typeof ai;
   auth: typeof auth;
   availability: typeof availability;

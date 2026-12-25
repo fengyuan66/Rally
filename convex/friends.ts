@@ -23,7 +23,7 @@ const NOTIONS_SEARCHED = 20;
 /** How the caller stands with someone. A "sent" request may have been declined. */
 export type Relation = "self" | "friends" | "sent" | "received" | "none";
 
-function relationFrom(row: Doc<"friendships"> | null, viewerId: Id<"users">): Relation {
+export function relationFrom(row: Doc<"friendships"> | null, viewerId: Id<"users">): Relation {
   if (!row) return "none";
   if (row.state === "accepted") return "friends";
   // Someone who was declined is not told so. Someone who declined can still ask.
