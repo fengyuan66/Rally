@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as access from "../access.js";
 import type * as ai from "../ai.js";
 import type * as auth from "../auth.js";
 import type * as availability from "../availability.js";
@@ -17,14 +18,18 @@ import type * as connections from "../connections.js";
 import type * as contacts from "../contacts.js";
 import type * as equipment from "../equipment.js";
 import type * as expenses from "../expenses.js";
+import type * as friends from "../friends.js";
 import type * as geo from "../geo.js";
 import type * as http from "../http.js";
 import type * as idCheck from "../idCheck.js";
 import type * as idCheckProvider from "../idCheckProvider.js";
 import type * as identity from "../identity.js";
+import type * as invites from "../invites.js";
 import type * as joinSecret from "../joinSecret.js";
 import type * as mapFeatures from "../mapFeatures.js";
+import type * as membership from "../membership.js";
 import type * as messages from "../messages.js";
+import type * as notifications from "../notifications.js";
 import type * as notions from "../notions.js";
 import type * as places from "../places.js";
 import type * as placesImport from "../placesImport.js";
@@ -47,6 +52,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  access: typeof access;
   ai: typeof ai;
   auth: typeof auth;
   availability: typeof availability;
@@ -56,14 +62,18 @@ declare const fullApi: ApiFromModules<{
   contacts: typeof contacts;
   equipment: typeof equipment;
   expenses: typeof expenses;
+  friends: typeof friends;
   geo: typeof geo;
   http: typeof http;
   idCheck: typeof idCheck;
   idCheckProvider: typeof idCheckProvider;
   identity: typeof identity;
+  invites: typeof invites;
   joinSecret: typeof joinSecret;
   mapFeatures: typeof mapFeatures;
+  membership: typeof membership;
   messages: typeof messages;
+  notifications: typeof notifications;
   notions: typeof notions;
   places: typeof places;
   placesImport: typeof placesImport;

@@ -65,6 +65,7 @@ export function DownForSomething({ location, radiusMeters }: DownForSomethingPro
         leaveInMinutes={built.notion.leaveInMinutes}
         walkMinutes={built.notion.walkMinutes}
         sponsorName={built.notion.sponsor?.businessName ?? null}
+        invitedCount={built.pendingInviteCount}
         onJoin={handleJoin}
         joining={joining}
       />

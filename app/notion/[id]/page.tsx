@@ -7,7 +7,9 @@ import { useRouter } from "next/navigation";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { useCurrentUser } from "@/lib/currentUser";
+import { errorText } from "@/lib/errorText";
 import { moodById } from "@/lib/moods";
+import { SafetyNote } from "@/components/SafetyNote";
 import { VotingPanel } from "@/components/VotingPanel";
 import { SchedulingPanel } from "@/components/SchedulingPanel";
 import { BillSplitPanel } from "@/components/BillSplitPanel";
@@ -222,6 +224,21 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
 
   // Reached by tapping another pin from inside a room, or by a shared link.
   if (!isMember) {
+    const inviteOnly = data.notion.type === "private" && !data.isInvited;
+    const askFirst = data.notion.requiresApproval && !data.isInvited;
+    const waiting = data.myJoinRequest === "pending" && !data.isInvited;
+    const standing = () => {
+      if (inviteOnly) {
+        return "This one is invite-only. Open its invite link, or join with its name and password.";
+      }
+      if (data.joinRefusal) return data.joinRefusal;
+      if (data.isFull) return "This Notion is full.";
+      if (data.isInvited) return "You’re invited. Join to see the chat and the group tools.";
+      if (waiting) return "Request sent. Waiting for the owner to let you in.";
+      if (data.myJoinRequest === "denied") return "The owner declined your request to join.";
+      if (askFirst) return "The owner approves who joins. Ask, and they’ll let you in.";
+      return "Join to see the chat and the group tools.";
+    };
     return (
       <main className="flex h-dvh flex-col items-center justify-center gap-4 p-6 text-center">
         <div>
@@ -232,18 +249,9 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
           </p>
         </div>
         <p className="text-sm text-neutral-500">
-          {data.myJoinRequest === "pending"
-            ? "Request sent. Waiting for the owner to let you in."
-            : data.myJoinRequest === "denied"
-              ? "The owner declined your request to join."
-              : data.notion.type === "private"
-                ? "This one is invite-only. Open its invite link, or join with its name and password."
-                : data.isFull
-                  ? "This Notion is full."
-                  : data.notion.requiresApproval
-                    ? "The owner approves who joins. Ask, and they’ll let you in."
-                    : "Join to see the chat and the group tools."}
+          {standing()}
         </p>
+        {data.hasStrangers && !data.joinRefusal && !inviteOnly && <SafetyNote />}
         {joinError && <p className="text-sm text-red-600">{joinError}</p>}
         <div className="flex gap-2">
           <button
@@ -253,7 +261,7 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
               try {
                 await joinNotion({ notionId });
               } catch (cause) {
-                setJoinError(cause instanceof Error ? cause.message : "Couldn’t join.");
+                setJoinError(errorText(cause, "Couldn’t join."));
               } finally {
                 setJoining(false);
               }
@@ -261,9 +269,10 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
             disabled={
               joining ||
               data.notion.state === "closed" ||
-              data.notion.type === "private" ||
+              data.joinRefusal !== null ||
+              inviteOnly ||
               data.isFull ||
-              data.myJoinRequest === "pending"
+              waiting
             }
             className="rounded-xl bg-blue-600 px-5 py-2 font-semibold text-white disabled:opacity-50"
           >
@@ -271,9 +280,9 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
               ? "Closed"
               : joining
                 ? "Sending…"
-                : data.myJoinRequest === "pending"
+                : waiting
                   ? "Request pending"
-                  : data.notion.requiresApproval
+                  : askFirst
                     ? "Request to join"
                     : "JOIN"}
           </button>

@@ -8,6 +8,7 @@ import { Id } from "@/convex/_generated/dataModel";
 import { MOODS, MoodId } from "@/lib/moods";
 import { useCurrentUser } from "@/lib/currentUser";
 import { PickedPlace, PlacePicker } from "@/components/PlacePicker";
+import { InviteFriends } from "@/components/InviteFriends";
 import { InviteShare } from "@/components/InviteShare";
 import {
   DEFAULT_MEMBER_CAP,
@@ -222,7 +223,8 @@ export function CreateNotion({
         <p className="mt-1 text-sm text-neutral-500">
           Share it now, or open the room and use the group tools.
         </p>
-        <div className="mt-3">
+        <div className="mt-3 space-y-3">
+          <InviteFriends notionId={createdId} />
           <InviteShare notionId={createdId} />
         </div>
         <button

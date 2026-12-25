@@ -67,6 +67,8 @@ export const seedVictoria = internalMutation({
         blurb: demo.blurb,
         avatarSeed: `demo-victoria-${demo.key}`,
         idVerified: false,
+        // Without one they would count as under 18 and be hidden from everyone.
+        birthDate: "2000-01-01",
         demoKey: demo.key,
       };
       const userId = existing ? existing._id : await ctx.db.insert("users", user);

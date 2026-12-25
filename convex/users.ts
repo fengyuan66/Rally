@@ -1,5 +1,7 @@
 import { mutation, query } from "./_generated/server";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
+import { isUnder18, isValidBirthDate } from "../lib/age";
+import { loadCircle, mayMeet } from "./access";
 import { optionalUserId, publicProfile, requireUserId } from "./identity";
 
 // Identity now comes from @convex-dev/auth (plan.md M3). The row this reads is
@@ -13,17 +15,27 @@ export const me = query({
     if (!userId) return null;
     const user = await ctx.db.get(userId);
     if (!user) return null;
-    // The caller's own row, so the email is theirs to see.
-    return { ...publicProfile(user)!, email: user.email ?? null };
+    // The caller's own row, so the email and birth date are theirs to see. No
+    // other query may return either.
+    return {
+      ...publicProfile(user)!,
+      email: user.email ?? null,
+      birthDate: user.birthDate ?? null,
+      allowPastActivity: user.allowPastActivity === true,
+    };
   },
 });
 
-/** Somebody else's profile — public fields only, never their email. */
+/**
+ * Somebody else's profile — public fields only, never their email. Null for
+ * someone the caller may not meet (convex/access.ts).
+ */
 export const get = query({
   args: { userId: v.id("users") },
   handler: async (ctx, { userId }) => {
-    await requireUserId(ctx);
-    return publicProfile(await ctx.db.get(userId));
+    const circle = await loadCircle(ctx, await requireUserId(ctx));
+    const user = await ctx.db.get(userId);
+    return mayMeet(circle, user) ? publicProfile(user) : null;
   },
 });
 
@@ -42,5 +54,31 @@ export const updateProfile = mutation({
     if (Object.keys(patch).length > 0) {
       await ctx.db.patch(userId, patch);
     }
+  },
+});
+
+/**
+ * The caller's own birth date, "YYYY-MM-DD". It decides whether they can meet
+ * people who are not their friends (convex/access.ts). Rally cannot check it, but
+ * someone already under 18 cannot simply change their mind and become an adult.
+ */
+export const setBirthDate = mutation({
+  args: { birthDate: v.string() },
+  handler: async (ctx, { birthDate }) => {
+    const userId = await requireUserId(ctx);
+    if (!isValidBirthDate(birthDate)) throw new ConvexError("That isn’t a real birth date.");
+    const user = await ctx.db.get(userId);
+    if (user?.birthDate && isUnder18(user.birthDate) && !isUnder18(birthDate)) {
+      throw new ConvexError("You can’t change your birth date from under 18 to 18 or over.");
+    }
+    await ctx.db.patch(userId, { birthDate });
+  },
+});
+
+/** May robots use the caller's past Rally activity to suggest plans? Off by default. */
+export const setAllowPastActivity = mutation({
+  args: { allow: v.boolean() },
+  handler: async (ctx, { allow }) => {
+    await ctx.db.patch(await requireUserId(ctx), { allowPastActivity: allow });
   },
 });

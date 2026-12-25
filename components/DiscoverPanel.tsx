@@ -5,6 +5,8 @@ import { useMutation, useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
+import { SafetyNote } from "@/components/SafetyNote";
+import { errorText } from "@/lib/errorText";
 import { MOODS, MoodId } from "@/lib/moods";
 
 interface DiscoverPanelProps {
@@ -18,6 +20,7 @@ export function DiscoverPanel({ location, radiusMeters }: DiscoverPanelProps) {
 
   const [activeMoods, setActiveMoods] = useState<Set<MoodId>>(new Set());
   const [joiningId, setJoiningId] = useState<Id<"notions"> | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const openNotions = useQuery(
     api.notions.open,
@@ -44,9 +47,12 @@ export function DiscoverPanel({ location, radiusMeters }: DiscoverPanelProps) {
 
   async function handleJoin(notionId: Id<"notions">) {
     setJoiningId(notionId);
+    setError(null);
     try {
       await join({ notionId });
       router.push(`/notion/${notionId}`);
+    } catch (cause) {
+      setError(errorText(cause));
     } finally {
       setJoiningId(null);
     }
@@ -72,6 +78,11 @@ export function DiscoverPanel({ location, radiusMeters }: DiscoverPanelProps) {
 
       <div className="mt-3 max-h-80 space-y-2 overflow-y-auto">
         {!location && <p className="text-sm text-neutral-500">Waiting for your location…</p>}
+        {error && (
+          <p role="alert" className="text-sm text-red-600">
+            {error}
+          </p>
+        )}
         {location && notions.length === 0 && (
           <p className="text-sm text-neutral-500">No open Notions nearby right now.</p>
         )}
@@ -82,6 +93,7 @@ export function DiscoverPanel({ location, radiusMeters }: DiscoverPanelProps) {
             <p className="mt-1 text-xs text-neutral-500">
               {n.placeName} · select its map pin for walking directions
             </p>
+            {n.hasStrangers && !joinedNotionIds.has(n._id) && <SafetyNote />}
             {joinedNotionIds.has(n._id) ? (
               <p className="mt-2 w-full rounded-xl bg-emerald-600/65 py-2 text-center font-semibold text-white">
                 You&apos;re in!

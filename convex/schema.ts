@@ -38,11 +38,22 @@ export default defineSchema({
       }),
     ),
     demoKey: v.optional(v.string()),
+
+    // "YYYY-MM-DD". PRIVATE: only `users.me` may return it, and only to its
+    // owner. Absent means treated as under 18 (lib/age.ts, convex/access.ts).
+    birthDate: v.optional(v.string()),
+    // May robots look at this person's past Rally activity? Absent means no. (J6, J7)
+    allowPastActivity: v.optional(v.boolean()),
+    // This row is a lobby robot, not a person. (J6)
+    isRobot: v.optional(v.boolean()),
+    // The secret in the personal friend link. Only its owner is ever given it.
+    friendCode: v.optional(v.string()),
   })
     // Re-declared because overriding the table drops authTables' own indexes,
     // which the Password provider looks accounts up by.
     .index("email", ["email"])
     .index("phone", ["phone"])
+    .index("by_friend_code", ["friendCode"])
     .index("by_demo_key", ["demoKey"]),
 
   // The "real-time market for human availability" from Daydream.md —
@@ -57,9 +68,36 @@ export default defineSchema({
     lastSeenAt: v.number(),
     active: v.boolean(),
     isDemo: v.optional(v.boolean()),
+
+    // The raised hand (J3, J6). Rows from before the Lobby have none of these.
+    // Read them through convex/access.ts, never directly: `openTo` and
+    // `openToUserIds` must not be sent to anyone but the hand's owner.
+    //
+    // Absent means "anyone".
+    openTo: v.optional(
+      v.union(
+        v.literal("anyone"),
+        v.literal("friends"),
+        v.literal("strangers"),
+        v.literal("custom"),
+      ),
+    ),
+    // Who may see this hand when `openTo` is "custom". Keep it to 100 people.
+    openToUserIds: v.optional(v.array(v.id("users"))),
+    when: v.optional(v.union(v.literal("now"), v.literal("tonight"), v.literal("weekend"))),
+    // The hand is down after this moment. Absent means the older rule: down 30
+    // minutes after `lastSeenAt`.
+    expiresAt: v.optional(v.number()),
+    // Everyone in a party has their own row carrying the same party.
+    partyId: v.optional(v.id("parties")),
+    // Set when saying yes to a plan took the hand down, so it can go back up if
+    // that plan falls short of its minimum yeses.
+    loweredByNotionId: v.optional(v.id("notions")),
   })
     .index("by_active_and_lat", ["active", "lat"])
-    .index("by_user", ["userId"]),
+    .index("by_user", ["userId"])
+    .index("by_party", ["partyId"])
+    .index("by_lowered_by_notion", ["loweredByNotionId"]),
 
   notions: defineTable({
     title: v.string(),
@@ -136,8 +174,20 @@ export default defineSchema({
     // The password itself is never stored and never leaves the mutation.
     joinPassword: v.optional(v.object({ salt: v.string(), hash: v.string() })),
 
+    // Minimum yeses (J3, J6). `minYeses` counts everyone in, the owner included.
+    // If the plan has fewer than that at `answerBy` (epoch ms), it fell through.
+    // `planState` is absent on a plan with no minimum.
+    minYeses: v.optional(v.number()),
+    answerBy: v.optional(v.number()),
+    planState: v.optional(
+      v.union(v.literal("gathering"), v.literal("confirmed"), v.literal("fell_through")),
+    ),
+    // The Notion this one was copied from (J7). Never sent to clients.
+    copiedFromId: v.optional(v.id("notions")),
+
     demoKey: v.optional(v.string()),
   })
+    .index("by_plan_state_and_answer_by", ["planState", "answerBy"])
     .index("by_state_and_lat", ["state", "lat"])
     .index("by_created_by_and_state", ["createdBy", "state"])
     .index("by_invite_code", ["inviteCode"])
@@ -573,4 +623,281 @@ export default defineSchema({
     durationSeconds: v.number(),
     refreshedAt: v.number(),
   }).index("by_key", ["key"]),
+
+  // -------------------------------------------------------------------------
+  // People: friends, blocks, invites, inbox (built in J1, used by every job).
+  // -------------------------------------------------------------------------
+
+  // Used by: all jobs, through convex/access.ts and convex/friends.ts.
+  // One row per pair of people, whichever of them asked first. "declined" stays
+  // so the same request cannot be sent again and again; the person who said no
+  // can still ask later. Removing a friend deletes the row.
+  friendships: defineTable({
+    fromUserId: v.id("users"),
+    toUserId: v.id("users"),
+    state: v.union(v.literal("pending"), v.literal("accepted"), v.literal("declined")),
+    createdAt: v.number(),
+    respondedAt: v.optional(v.number()),
+  })
+    .index("by_from_user_and_to_user", ["fromUserId", "toUserId"])
+    .index("by_from_user_and_state", ["fromUserId", "state"])
+    .index("by_to_user_and_state", ["toUserId", "state"]),
+
+  // Used by: all jobs, through convex/access.ts. A block works in both
+  // directions, but only the person who made it may see or undo it.
+  blocks: defineTable({
+    blockerId: v.id("users"),
+    blockedId: v.id("users"),
+    createdAt: v.number(),
+  })
+    .index("by_blocker_and_blocked", ["blockerId", "blockedId"])
+    .index("by_blocked", ["blockedId"]),
+
+  // Used by: J1, J3, J6, J7, through convex/invites.ts. At most one row per
+  // Notion and person, kept for good: that is what stops the same invite being
+  // sent twice. An invite is not a membership; only a yes makes a `members` row.
+  notionInvites: defineTable({
+    notionId: v.id("notions"),
+    toUserId: v.id("users"),
+    // The person inviting, or the person a helper robot invites for. For a lobby
+    // robot acting alone, the robot's own `users` row.
+    fromUserId: v.id("users"),
+    sentBy: v.union(v.literal("person"), v.literal("helper"), v.literal("robot")),
+    // Why this suits you, in the sender's words. Shown on the invite.
+    reason: v.optional(v.string()),
+    // A sponsor influenced this suggestion. The invite must say so.
+    sponsored: v.boolean(),
+    // "withdrawn": the plan closed or fell through, or one of you blocked the other.
+    state: v.union(
+      v.literal("pending"),
+      v.literal("accepted"),
+      v.literal("declined"),
+      v.literal("withdrawn"),
+    ),
+    createdAt: v.number(),
+    respondedAt: v.optional(v.number()),
+  })
+    .index("by_notion_and_to_user", ["notionId", "toUserId"])
+    .index("by_notion_and_state", ["notionId", "state"])
+    .index("by_to_user_and_state", ["toUserId", "state"]),
+
+  // Used by: all jobs. Write only through `notify()` in convex/notifications.ts,
+  // which is also where J5 adds phone and browser alerts.
+  notifications: defineTable({
+    userId: v.id("users"),
+    // Which feature it is from. "invite" rows exist for alerts; the inbox shows
+    // the invite itself instead.
+    kind: v.union(
+      v.literal("friend"),
+      v.literal("invite"),
+      v.literal("plan"),
+      v.literal("lobby"),
+      v.literal("party"),
+      v.literal("supervision"),
+      v.literal("safehand"),
+      v.literal("let_know"),
+      v.literal("general"),
+    ),
+    text: v.string(),
+    // A path inside Rally, e.g. "/notion/<id>".
+    link: v.optional(v.string()),
+    // The person it is about, if any. Nothing is sent across a block.
+    fromUserId: v.optional(v.id("users")),
+    read: v.boolean(),
+    createdAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_user_and_read", ["userId", "read"]),
+
+  // Used by: J5. One row per browser or phone that agreed to alerts. The fields
+  // are the browser's own PushSubscription. SECRET: never return a row to anyone.
+  pushSubscriptions: defineTable({
+    userId: v.id("users"),
+    endpoint: v.string(),
+    p256dh: v.string(),
+    auth: v.string(),
+    createdAt: v.number(),
+    lastSucceededAt: v.optional(v.number()),
+    lastFailedAt: v.optional(v.number()),
+  })
+    .index("by_user", ["userId"])
+    .index("by_endpoint", ["endpoint"]),
+
+  // -------------------------------------------------------------------------
+  // The Lobby. The raised hand itself is `statuses`, above.
+  // -------------------------------------------------------------------------
+
+  // Used by: J3. Who is looking around without a hand up. Others only ever see
+  // a count, never who. One row per person; stale after a while without a visit.
+  lobbyVisits: defineTable({
+    userId: v.id("users"),
+    lat: v.number(),
+    lng: v.number(),
+    lastSeenAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_lat", ["lat"])
+    .index("by_last_seen_at", ["lastSeenAt"]),
+
+  // Used by: J3, J6, J8. Friends going into the Lobby together.
+  parties: defineTable({
+    createdBy: v.id("users"),
+    state: v.union(v.literal("forming"), v.literal("active"), v.literal("ended")),
+    // Set when a group goes back in together after a plan (J8).
+    fromNotionId: v.optional(v.id("notions")),
+    createdAt: v.number(),
+  }).index("by_created_by_and_state", ["createdBy", "state"]),
+
+  // Used by: J3, J6, J8. Everyone agrees to join, so a row starts as "invited".
+  partyMembers: defineTable({
+    partyId: v.id("parties"),
+    userId: v.id("users"),
+    state: v.union(
+      v.literal("invited"),
+      v.literal("in"),
+      v.literal("declined"),
+      v.literal("left"),
+    ),
+    createdAt: v.number(),
+    respondedAt: v.optional(v.number()),
+  })
+    .index("by_party_and_state", ["partyId", "state"])
+    .index("by_party_and_user", ["partyId", "userId"])
+    .index("by_user_and_state", ["userId", "state"]),
+
+  // -------------------------------------------------------------------------
+  // Supervision mode (J4).
+  // -------------------------------------------------------------------------
+
+  // Used by: J4. Also J5, since a supervisor can be a safehand contact. One
+  // person followed by one other through one Notion.
+  supervisions: defineTable({
+    notionId: v.id("notions"),
+    supervisedId: v.id("users"),
+    supervisorId: v.id("users"),
+    // asked -> accepted (or declined) -> active -> ended. Only the supervised
+    // person may start it; they may end it at any time.
+    state: v.union(
+      v.literal("asked"),
+      v.literal("accepted"),
+      v.literal("declined"),
+      v.literal("active"),
+      v.literal("ended"),
+    ),
+    // Off unless the supervised person turns it on.
+    shareLocation: v.boolean(),
+    createdAt: v.number(),
+    startedAt: v.optional(v.number()),
+    endedAt: v.optional(v.number()),
+  })
+    .index("by_notion_and_supervised", ["notionId", "supervisedId"])
+    .index("by_supervised_and_state", ["supervisedId", "state"])
+    .index("by_supervisor_and_state", ["supervisorId", "state"]),
+
+  // Used by: J4. One row per report the plan expects or the person made. A row
+  // still "due" after `dueAt` is late, and the supervisor is alerted once.
+  supervisionReports: defineTable({
+    supervisionId: v.id("supervisions"),
+    kind: v.union(
+      v.literal("arrived"),
+      v.literal("moving_on"),
+      v.literal("heading_home"),
+      v.literal("home_safe"),
+    ),
+    state: v.union(v.literal("due"), v.literal("late"), v.literal("made")),
+    dueAt: v.optional(v.number()),
+    madeAt: v.optional(v.number()),
+    // The plan step it is about, if there is one.
+    tripItemId: v.optional(v.id("tripItems")),
+    note: v.optional(v.string()),
+  })
+    .index("by_supervision", ["supervisionId"])
+    .index("by_state_and_due_at", ["state", "dueAt"]),
+
+  // Used by: J4. The supervised person's positions, and nobody else's, for the
+  // supervisor only. A scheduled job deletes them after 60 days, by `recordedAt`.
+  supervisionLocations: defineTable({
+    supervisionId: v.id("supervisions"),
+    lat: v.number(),
+    lng: v.number(),
+    accuracyMeters: v.optional(v.number()),
+    recordedAt: v.number(),
+  })
+    .index("by_supervision_and_recorded_at", ["supervisionId", "recordedAt"])
+    .index("by_recorded_at", ["recordedAt"]),
+
+  // Used by: J4. The private chat between the two of them.
+  supervisionMessages: defineTable({
+    supervisionId: v.id("supervisions"),
+    userId: v.id("users"),
+    body: v.string(),
+    createdAt: v.number(),
+  }).index("by_supervision", ["supervisionId"]),
+
+  // -------------------------------------------------------------------------
+  // Safehand (J5).
+  // -------------------------------------------------------------------------
+
+  // Used by: J5. An alarm someone sets for themselves, with or without a Notion.
+  safehands: defineTable({
+    userId: v.id("users"),
+    contactId: v.id("users"),
+    // The contact agrees beforehand. It must not be armed until they do.
+    contactState: v.union(v.literal("asked"), v.literal("agreed"), v.literal("declined")),
+    notionId: v.optional(v.id("notions")),
+    // "button": press by `dueAt`. "area": confirm being back in `area` by then.
+    trigger: v.union(v.literal("button"), v.literal("area")),
+    area: v.optional(
+      v.object({
+        lat: v.number(),
+        lng: v.number(),
+        radiusMeters: v.number(),
+        label: v.optional(v.string()),
+      }),
+    ),
+    level: v.union(v.literal("alert"), v.literal("distress")),
+    // set_up -> armed -> asking ("Are you okay?", until `askUntil`) -> set_off.
+    // "safe": they answered in time. "cancelled": they turned it off.
+    state: v.union(
+      v.literal("set_up"),
+      v.literal("armed"),
+      v.literal("asking"),
+      v.literal("set_off"),
+      v.literal("safe"),
+      v.literal("cancelled"),
+    ),
+    dueAt: v.number(),
+    askUntil: v.optional(v.number()),
+    // What the contact is sent if it goes off.
+    sendLocation: v.boolean(),
+    sendPlan: v.boolean(),
+    message: v.optional(v.string()),
+    // Only from a tap by the user, and only when `sendLocation` is on.
+    lastLocation: v.optional(v.object({ lat: v.number(), lng: v.number(), at: v.number() })),
+    // The server's own timer, so it goes off even if the phone is dead.
+    scheduledId: v.optional(v.id("_scheduled_functions")),
+    createdAt: v.number(),
+  })
+    .index("by_user_and_state", ["userId", "state"])
+    .index("by_contact_and_state", ["contactId", "state"])
+    .index("by_state_and_due_at", ["state", "dueAt"]),
+
+  // Used by: J5. The log: one row each time a safehand goes off, holding a copy
+  // of what was sent, so later edits to the safehand do not change the record.
+  safehandIncidents: defineTable({
+    safehandId: v.id("safehands"),
+    userId: v.id("users"),
+    contactId: v.id("users"),
+    notionId: v.optional(v.id("notions")),
+    level: v.union(v.literal("alert"), v.literal("distress")),
+    message: v.optional(v.string()),
+    location: v.optional(v.object({ lat: v.number(), lng: v.number(), at: v.number() })),
+    setOffAt: v.number(),
+    contactSeenAt: v.optional(v.number()),
+    // When the user said they are fine after all.
+    resolvedAt: v.optional(v.number()),
+  })
+    .index("by_safehand", ["safehandId"])
+    .index("by_user", ["userId"])
+    .index("by_contact", ["contactId"]),
 });
