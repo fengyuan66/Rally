@@ -1,13 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
+import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { useRouter } from "next/navigation";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
-import { MOODS, MoodId } from "@/lib/moods";
+import { moodById, MOODS, MoodId } from "@/lib/moods";
 import { useCurrentUser } from "@/lib/currentUser";
 import { PickedPlace, PlacePicker } from "@/components/PlacePicker";
+import { HelperChat } from "@/components/HelperChat";
+import { HelperPanel } from "@/components/HelperPanel";
 import { InviteFriends } from "@/components/InviteFriends";
 import { InviteShare } from "@/components/InviteShare";
 import {
@@ -17,6 +20,7 @@ import {
   MEMBER_CAP_MIN,
   MIN_JOIN_PASSWORD_LENGTH,
   MIN_YESES_MIN,
+  PLACE_TO_BE_DECIDED,
   clampMemberCap,
   isValidHouseRules,
   isValidJoinPassword,
@@ -24,9 +28,25 @@ import {
 } from "@/lib/notionJoin";
 import { haversineMeters, roughArea } from "@/convex/geo";
 import { errorText } from "@/lib/errorText";
+import type { FormChanges } from "@/convex/helper";
+import type { HelperMessage } from "@/components/HelperChat";
 import type { MeetingPlacePick } from "@/components/RallyMap";
 
 type NotionVisibility = "private" | "public" | "business";
+type DraftStop = NonNullable<FunctionArgs<typeof api.notions.create>["stops"]>[number];
+type CopyDraft = Extract<FunctionReturnType<typeof api.copyNotion.draft>, { refusal: null }>;
+
+/** What a date and time field holds, on this browser's clock. */
+function toLocalField(at: number | null | undefined): string {
+  if (!at) return "";
+  const date = new Date(at);
+  return new Date(at - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+/** The other way around. Null for an empty or impossible time. */
+function fromLocalField(value: string): number | null {
+  return new Date(value).getTime() || null;
+}
 
 /** Money for people, not machines: 4900 → "$49". */
 function formatPrice(cents: number): string {
@@ -45,8 +65,18 @@ interface CreateNotionProps {
   submitLabel?: string;
   /** The vibe picked to begin with. */
   startMood?: MoodId;
+  /** Makes this a copy of the plan in an invite, starting out filled in. */
+  copyOf?: CopyDraft & { inviteId: Id<"notionInvites"> };
   /** Called once the Notion exists, in place of the share step. */
   onCreated?: (notionId: Id<"notions">, title: string) => void | Promise<void>;
+}
+
+type FormPlace = Omit<PickedPlace, "distanceMeters">;
+
+/** How far away it is, for the place picker. Your location may only be known later on. */
+function withDistance(place: FormPlace, from: { lat: number; lng: number } | null): PickedPlace {
+  const meters = from ? haversineMeters(from.lat, from.lng, place.lat, place.lng) : 0;
+  return { ...place, distanceMeters: Math.round(meters) };
 }
 
 /** How long people get to answer, in minutes. "custom" is a time the owner picks. */
@@ -79,6 +109,7 @@ export function CreateNotion({
   embedded = false,
   submitLabel = "Create Notion",
   startMood = "surprise",
+  copyOf,
   onCreated,
 }: CreateNotionProps) {
   const router = useRouter();
@@ -86,19 +117,29 @@ export function CreateNotion({
   // and this read is only to disable the Public option before the round trip.
   const { user } = useCurrentUser();
   const createNotion = useMutation(api.notions.create);
+  const launchCopy = useMutation(api.copyNotion.launch);
+  const askHelper = useAction(api.helper.draft);
   const createSponsored = useAction(api.sponsorship.createSponsored);
   const sponsorship = useQuery(api.sponsorship.pricing, {});
   const getWalkingRoute = useAction(api.walking.route);
 
-  const [title, setTitle] = useState("");
-  const [blurb, setBlurb] = useState("");
-  const [mood, setMood] = useState<MoodId>(startMood);
-  const [place, setPlace] = useState<PickedPlace | null>(null);
+  const [title, setTitle] = useState(copyOf?.title ?? "");
+  const [blurb, setBlurb] = useState(copyOf?.blurb ?? "");
+  const [mood, setMood] = useState<MoodId>(moodById(copyOf?.mood ?? "")?.id ?? startMood);
+  const [place, setPlace] = useState<FormPlace | null>(copyOf?.place ?? null);
+  const [stops, setStops] = useState<DraftStop[]>(copyOf?.stops ?? []);
+  const [bringMap, setBringMap] = useState(true);
+  // One talk with the helper per form: a new form starts a new one.
+  const [formKey] = useState(() => Math.random().toString(36));
   const [type, setType] = useState<NotionVisibility>("private");
   const [businessName, setBusinessName] = useState("");
   const [capped, setCapped] = useState(true);
   const [memberCap, setMemberCap] = useState(DEFAULT_MEMBER_CAP);
-  const [startsAtLocal, setStartsAtLocal] = useState("");
+  // A time that has passed is no use to a copy, so it starts without one.
+  const [originalIsPast] = useState(() => (copyOf?.startsAt ?? Infinity) <= Date.now());
+  const [startsAtLocal, setStartsAtLocal] = useState(
+    originalIsPast ? "" : toLocalField(copyOf?.startsAt),
+  );
   const [endsAtLocal, setEndsAtLocal] = useState("");
   const [requiresApproval, setRequiresApproval] = useState(false);
   const [houseRules, setHouseRules] = useState("");
@@ -122,22 +163,12 @@ export function CreateNotion({
   // question, so a map pick becomes an ordinary selection. It carries no
   // `placeId`: a dropped pin is not an OSM row, and a place dot's own id
   // isn't in the map's feature properties.
-  // Only a new map pick may overwrite the selection, so `location` is read
-  // through a ref: panning the map must not undo a place chosen by name.
-  const locationRef = useRef(location);
-  locationRef.current = location;
+  // Only a new map pick may overwrite the selection: panning the map must not
+  // undo a place chosen by name.
   useEffect(() => {
     if (!meetingPlace) return;
-    const from = locationRef.current;
-    setPlace({
-      placeId: null,
-      name: meetingPlace.name,
-      lat: meetingPlace.lat,
-      lng: meetingPlace.lng,
-      distanceMeters: from
-        ? Math.round(haversineMeters(from.lat, from.lng, meetingPlace.lat, meetingPlace.lng))
-        : 0,
-    });
+    const { name, lat, lng } = meetingPlace;
+    setPlace({ placeId: null, name, lat, lng });
   }, [meetingPlace]);
 
   // The place decides where the Notion actually is. Without one it goes in the
@@ -171,6 +202,54 @@ export function CreateNotion({
     return () => { cancelled = true; };
   }, [location?.lat, location?.lng, place?.lat, place?.lng, getWalkingRoute]);
 
+  // The walking time is a nicety on a copy: the place came with it, perhaps in
+  // someone's inbox where there is no map and no location.
+  const waitingForWalk =
+    Boolean(place) && !walkMinutes && (!copyOf || (location !== null && routeError === null));
+
+  /** Takes what the helper filled in. The person still creates the plan themselves. */
+  function applyChanges(changes: FormChanges) {
+    if (changes.title !== undefined) setTitle(changes.title);
+    if (changes.blurb !== undefined) setBlurb(changes.blurb);
+    const newMood = moodById(changes.mood ?? "");
+    if (newMood) setMood(newMood.id);
+    if (changes.place) setPlace(changes.place);
+    if (changes.startsAt !== undefined) setStartsAtLocal(toLocalField(changes.startsAt));
+    if (changes.endsAt !== undefined) setEndsAtLocal(toLocalField(changes.endsAt));
+    if (changes.memberCap !== undefined) setCapped(changes.memberCap !== null);
+    if (changes.memberCap) setMemberCap(changes.memberCap);
+    if (changes.houseRules !== undefined) setHouseRules(changes.houseRules ?? "");
+    if (changes.minimum !== undefined) setHasMinimum(changes.minimum !== null);
+    if (changes.minimum) {
+      setMinYeses(changes.minimum.minYeses);
+      setAnswerWithin("custom");
+      setAnswerByLocal(toLocalField(changes.minimum.answerBy));
+    }
+    if (changes.stops) setStops(changes.stops);
+  }
+
+  async function handleAskHelper(messages: HelperMessage[]) {
+    const { changes, ...turn } = await askHelper({
+      form: {
+        title,
+        blurb,
+        mood,
+        placeName: place?.name ?? null,
+        startsAt: fromLocalField(startsAtLocal),
+        endsAt: fromLocalField(endsAtLocal),
+        memberCap: capped ? memberCap : null,
+        houseRules,
+        stops,
+      },
+      messages,
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      // Only the area: that is all it takes to find places nearby.
+      location: location && roughArea(location.lat, location.lng),
+    });
+    applyChanges(changes);
+    return turn;
+  }
+
   async function handleCreate() {
     if (meetingLat === null || meetingLng === null) {
       setError("Pick a place, or wait for your location on the map.");
@@ -180,7 +259,7 @@ export function CreateNotion({
       setError("Give your Notion a title.");
       return;
     }
-    if (place && !walkMinutes) {
+    if (waitingForWalk) {
       setError(routeError ?? "Calculating the walking route…");
       return;
     }
@@ -233,7 +312,7 @@ export function CreateNotion({
         title: title.trim(),
         blurb: blurb.trim(),
         mood,
-        placeName: place?.name || "Around here, exact spot to be decided",
+        placeName: place?.name || PLACE_TO_BE_DECIDED,
         lat: meetingLat,
         lng: meetingLng,
         // With no scheduled time, the route is for leaving immediately.
@@ -252,6 +331,7 @@ export function CreateNotion({
         joinPassword: joinPassword || undefined,
         minYeses: hasMinimum ? fewestPeople : undefined,
         answerBy: hasMinimum ? answerBy : undefined,
+        stops: stops.length > 0 ? stops : undefined,
       };
 
       // A Business Notion goes through the sponsorship action, which authorizes
@@ -260,7 +340,9 @@ export function CreateNotion({
       const notionId =
         type === "business"
           ? await createSponsored({ ...content, businessName: businessName.trim() })
-          : await createNotion({ ...content, type, origin: "user" });
+          : copyOf
+            ? await launchCopy({ ...content, type, inviteId: copyOf.inviteId, bringMap })
+            : await createNotion({ ...content, type, origin: "user" });
       if (onCreated) await onCreated(notionId, title.trim());
       else setCreatedId(notionId);
     } catch (cause) {
@@ -273,13 +355,14 @@ export function CreateNotion({
   // Step two: the Notion exists, and the flow is now about getting people in.
   if (createdId) {
     return (
-      <div className={embedded ? "" : "w-80 rounded-2xl border border-neutral-200 bg-white p-4 shadow-xl"}>
+      <div className={embedded ? "" : "max-h-[70vh] w-80 overflow-y-auto rounded-2xl border border-neutral-200 bg-white p-4 shadow-xl"}>
         <p className="font-semibold">“{title.trim()}” is live</p>
         <p className="mt-1 text-sm text-neutral-500">
           Share it now, or open the room and use the group tools.
         </p>
         <div className="mt-3 space-y-3">
           <InviteFriends notionId={createdId} />
+          {user && <HelperPanel notionId={createdId} userId={user._id} isOwner closed={false} />}
           <InviteShare notionId={createdId} />
         </div>
         <button
@@ -306,9 +389,48 @@ export function CreateNotion({
           <span className="text-xs font-medium text-violet-700">RALLY flow</span>
         </div>
       )}
-      <p className="mt-1 text-sm text-neutral-500">
-        Set the activity, place, and visibility. You can organize the details in the room.
-      </p>
+      {copyOf ? (
+        <div className="space-y-1 text-sm text-neutral-600">
+          <p>
+            Change anything you like. This is a new plan of your own: nobody from the original is in
+            it, and launching it turns that invite down.
+          </p>
+          {copyOf.detailsStay && (
+            <p>
+              The original isn’t open to everyone, so any stops and map drawings stay with the
+              people in it.
+            </p>
+          )}
+          {originalIsPast && <p>Its start time has passed, so pick a new one.</p>}
+        </div>
+      ) : (
+        <p className="mt-1 text-sm text-neutral-500">
+          Set the activity, place, and visibility. You can organize the details in the room.
+        </p>
+      )}
+
+      {user && (
+        <details className="mt-3 rounded-xl border border-violet-200 bg-violet-50/40 p-3">
+          <summary className="cursor-pointer text-sm font-semibold text-violet-800">
+            🤖 Plan it with the helper
+          </summary>
+          <div className="mt-2">
+            <HelperChat
+              talkKey={`${user._id}/new/${formKey}`}
+              intro="Say what you have in mind and it fills in the form. Nothing is made until you do that yourself."
+              ideas={
+                copyOf
+                  ? ["Make it later in the evening", "Find a different place nearby"]
+                  : ["Dinner and a walk tomorrow evening", "Something active this weekend"]
+              }
+              onAsk={handleAskHelper}
+            />
+            <p className="mt-2 text-xs text-neutral-500">
+              An outside AI service reads this talk and the form, but not the password.
+            </p>
+          </div>
+        </details>
+      )}
 
       <div className="mt-3 space-y-3">
         <input
@@ -327,11 +449,53 @@ export function CreateNotion({
 
         <PlacePicker
           location={location}
-          value={place}
+          value={place && withDistance(place, location)}
           onChange={setPlace}
           picking={pickingMeetingPlace}
           onTogglePicker={onToggleMeetingPlacePicker}
         />
+
+        {stops.length > 0 && (
+          <div>
+            <p className="text-sm font-medium">Stops</p>
+            <ol className="mt-1 space-y-1">
+              {stops.map((stop, index) => (
+                <li
+                  key={index}
+                  className="flex items-center gap-2 rounded-lg bg-neutral-100 px-3 py-1.5 text-sm"
+                >
+                  <span className="min-w-0 flex-1 break-words">
+                    {stop.label}
+                    <span className="block text-xs text-neutral-500">
+                      {stop.timeLabel}
+                      {stop.placeName ? ` · ${stop.placeName}` : ""}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setStops(stops.filter((other) => other !== stop))}
+                    aria-label={`Remove the stop ${stop.label}`}
+                    className="h-8 w-8 shrink-0 rounded-full text-red-600 hover:bg-neutral-200"
+                  >
+                    ✕
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
+
+        {copyOf && copyOf.mapItems > 0 && (
+          <label className="flex items-center gap-2 text-sm font-medium">
+            <input
+              type="checkbox"
+              checked={bringMap}
+              onChange={(event) => setBringMap(event.target.checked)}
+              className="accent-blue-600"
+            />
+            Bring its map along (pins and routes)
+          </label>
+        )}
 
         <div>
           <p className="text-sm font-medium">What&apos;s the vibe?</p>
@@ -369,7 +533,9 @@ export function CreateNotion({
                   ? routeError
                   : walkMinutes
                     ? `${walkMinutes}-minute walking route from you.`
-                    : "Calculating the walking route…"
+                    : location
+                      ? "Calculating the walking route…"
+                      : "Rally can work out the walk once it knows where you are."
                 : "Add a place above and Rally calculates the walking route."}
           </p>
         </div>
@@ -467,15 +633,18 @@ export function CreateNotion({
             >
               Public
             </button>
-            <button
-              onClick={() => canCreateBusiness && setType("business")}
-              disabled={!canCreateBusiness}
-              className={`flex-1 rounded-lg border px-2 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 ${
-                type === "business" ? "border-orange-600 bg-orange-50" : "border-neutral-300"
-              }`}
-            >
-              Business
-            </button>
+            {/* A sponsored listing is bought, not copied. */}
+            {!copyOf && (
+              <button
+                onClick={() => canCreateBusiness && setType("business")}
+                disabled={!canCreateBusiness}
+                className={`flex-1 rounded-lg border px-2 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 ${
+                  type === "business" ? "border-orange-600 bg-orange-50" : "border-neutral-300"
+                }`}
+              >
+                Business
+              </button>
+            )}
           </div>
           <p className="mt-1 text-xs text-neutral-500">
             {type === "business"
@@ -595,7 +764,7 @@ export function CreateNotion({
         {error && <p className="text-sm text-red-600">{error}</p>}
         <button
           onClick={handleCreate}
-          disabled={creating || (meetingLat === null && !place) || (Boolean(place) && !walkMinutes)}
+          disabled={creating || (meetingLat === null && !place) || waitingForWalk}
           className="w-full rounded-xl bg-violet-600 py-2 font-semibold text-white disabled:opacity-50"
         >
           {creating

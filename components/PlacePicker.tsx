@@ -118,7 +118,9 @@ export function PlacePicker({
         </div>
         <p className="mt-0.5 font-semibold">{value.name}</p>
         {value.address && <p className="text-xs text-neutral-600">{value.address}</p>}
-        <p className="text-xs text-neutral-500">{formatDistance(value.distanceMeters)} away</p>
+        {location && (
+          <p className="text-xs text-neutral-500">{formatDistance(value.distanceMeters)} away</p>
+        )}
         <button
           onClick={() => onChange(null)}
           className="mt-2 text-xs font-semibold text-blue-700 underline"

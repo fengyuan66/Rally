@@ -787,6 +787,16 @@ export default defineSchema({
     .index("by_party_and_user", ["partyId", "userId"])
     .index("by_user_and_state", ["userId", "state"]),
 
+  // Used by: J7. How often one person has called the helper's AI lately, one row
+  // per person. Counts only: what they said to it is never stored.
+  helperUses: defineTable({
+    userId: v.id("users"),
+    hourStart: v.number(),
+    hourCount: v.number(),
+    dayStart: v.number(),
+    dayCount: v.number(),
+  }).index("by_user", ["userId"]),
+
   // -------------------------------------------------------------------------
   // Supervision mode (J4).
   // -------------------------------------------------------------------------

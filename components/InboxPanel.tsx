@@ -5,6 +5,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@/convex/_generated/api";
+import { CopyNotion } from "@/components/CopyNotion";
 import { clockTime } from "@/components/MinimumNote";
 import { SafetyNote } from "@/components/SafetyNote";
 import { errorText } from "@/lib/errorText";
@@ -24,6 +25,7 @@ export function InviteCard({ invite }: { invite: Invite }) {
   const router = useRouter();
   const respond = useMutation(api.invites.respond);
   const [answering, setAnswering] = useState(false);
+  const [copying, setCopying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { notion } = invite;
 
@@ -85,7 +87,6 @@ export function InviteCard({ invite }: { invite: Invite }) {
           {error ?? invite.refusal}
         </p>
       )}
-      {/* Wraps, so there is room for a third answer: "Copy it" (J7). */}
       <div className="mt-2 flex flex-wrap gap-2">
         <button
           onClick={() => answer(true)}
@@ -101,7 +102,17 @@ export function InviteCard({ invite }: { invite: Invite }) {
         >
           No thanks
         </button>
+        {notion && (
+          <button
+            onClick={() => setCopying(true)}
+            disabled={answering}
+            className="flex-1 whitespace-nowrap rounded-xl border border-violet-300 bg-white px-2 py-1.5 text-sm font-semibold text-violet-700 disabled:opacity-50"
+          >
+            Copy it
+          </button>
+        )}
       </div>
+      {copying && <CopyNotion inviteId={invite._id} onClose={() => setCopying(false)} />}
     </li>
   );
 }

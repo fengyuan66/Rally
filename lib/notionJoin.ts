@@ -17,6 +17,12 @@ export const HOUSE_RULES_MAX_LENGTH = 500;
 /** Fewest people a plan can be told to need. Its owner is one of them. */
 export const MIN_YESES_MIN = 2;
 
+/** Trip stops a Notion can be made with. */
+export const MAX_DRAFT_STOPS = 40;
+
+/** The name of a meeting place its maker has not picked yet. Its position is only their area. */
+export const PLACE_TO_BE_DECIDED = "Around here, exact spot to be decided";
+
 /** Long enough that guessing a link is hopeless, short enough to read aloud. */
 export const INVITE_CODE_LENGTH = 12;
 
