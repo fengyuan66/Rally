@@ -8,6 +8,8 @@ import { api } from "@/convex/_generated/api";
 import { useCurrentUser } from "@/lib/currentUser";
 import { DownForSomething } from "@/components/DownForSomething";
 import { DiscoverPanel } from "@/components/DiscoverPanel";
+import { FriendsPanel } from "@/components/FriendsPanel";
+import { InboxPanel } from "@/components/InboxPanel";
 import { ProfileEditor } from "@/components/ProfileEditor";
 import { NotionCard } from "@/components/NotionCard";
 import { CreateNotion } from "@/components/CreateNotion";
@@ -25,14 +27,22 @@ import {
   SEARCH_RADIUS_STEP_METERS,
 } from "@/lib/searchRadius";
 import { haversineMeters } from "@/convex/geo";
+import { errorText } from "@/lib/errorText";
 
 // MapLibre touches `window` at import time, so it can't run on the server.
 const RallyMap = dynamic(() => import("@/components/RallyMap"), { ssr: false });
 const PLACE_QUERY_MOVE_THRESHOLD_METERS = 150;
 
+const CORNER_PANELS = [
+  { id: "profile", label: "👤 Profile", Panel: ProfileEditor },
+  { id: "friends", label: "👥 Friends", Panel: FriendsPanel },
+  { id: "inbox", label: "📥 Inbox", Panel: InboxPanel },
+] as const;
+
 export default function Home() {
   const router = useRouter();
-  const { userId } = useCurrentUser();
+  const { user, userId } = useCurrentUser();
+  const unread = useQuery(api.notifications.unreadCount, userId ? {} : "skip") ?? 0;
   const [location, setLocation] = useState<{ lat: number; lng: number } | null>(null);
   // The blue pin follows every GPS reading, while this only moves after a
   // meaningful change, so GPS jitter does not recalculate every place's distance.
@@ -42,7 +52,8 @@ export default function Home() {
   } | null>(null);
   const [searchRadiusMeters, setSearchRadiusMeters] = useState(DEFAULT_SEARCH_RADIUS_METERS);
   const [mode, setMode] = useState<"down" | "discover" | "mine" | "create">("down");
-  const [showProfile, setShowProfile] = useState(false);
+  const [cornerPanel, setCornerPanel] = useState<(typeof CORNER_PANELS)[number]["id"] | null>(null);
+  const OpenPanel = CORNER_PANELS.find((panel) => panel.id === cornerPanel)?.Panel;
   const [showPlaces, setShowPlaces] = useState(true);
   const [meetingPlace, setMeetingPlace] = useState<MeetingPlacePick | null>(null);
   const [pickingMeetingPlace, setPickingMeetingPlace] = useState(false);
@@ -52,6 +63,7 @@ export default function Home() {
   // flight or while fresh browser location data arrives.
   const [selectedRouteOrigin, setSelectedRouteOrigin] = useState<{ lat: number; lng: number } | null>(null);
   const [joiningSelectedNotion, setJoiningSelectedNotion] = useState(false);
+  const [joinError, setJoinError] = useState<string | null>(null);
   const joinNotion = useMutation(api.notions.join);
   const getWalkingRoute = useAction(api.walking.route);
   const [walkingRoute, setWalkingRoute] = useState<WalkingRoute | null>(null);
@@ -214,9 +226,12 @@ export default function Home() {
   async function handleJoinSelectedNotion() {
     if (!selectedNotionId || !userId) return;
     setJoiningSelectedNotion(true);
+    setJoinError(null);
     try {
       await joinNotion({ notionId: selectedNotionId });
       router.push(`/notion/${selectedNotionId}`);
+    } catch (cause) {
+      setJoinError(errorText(cause));
     } finally {
       setJoiningSelectedNotion(false);
     }
@@ -232,6 +247,7 @@ export default function Home() {
         onLocate={setLocation}
         onNotionClick={(id) => {
           setSelectedNotionId(id as Id<"notions">);
+          setJoinError(null);
           setSelectedRouteOrigin(location ? { ...location } : null);
           setWalkingRouteError(location ? null : "Waiting for your location before calculating a route.");
         }}
@@ -253,18 +269,41 @@ export default function Home() {
         {userId && (
           <>
             <div className="pointer-events-auto w-fit">
-              <button
-                onClick={() => setShowProfile((v) => !v)}
-                className="rounded-full border border-neutral-200 bg-white px-3 py-1.5 text-sm font-semibold shadow-xl"
-              >
-                👤 Profile
-              </button>
-              {showProfile && (
-                <div className="mt-2 w-72">
-                  <ProfileEditor />
+              <div className="flex gap-2">
+                {CORNER_PANELS.map(({ id, label }) => (
+                  <button
+                    key={id}
+                    onClick={() => setCornerPanel((open) => (open === id ? null : id))}
+                    aria-expanded={cornerPanel === id}
+                    className="rounded-full border border-neutral-200 bg-white px-3 py-1.5 text-sm font-semibold shadow-xl"
+                  >
+                    {label}
+                    {id === "inbox" && unread > 0 && (
+                      <span className="ml-1 rounded-full bg-red-500 px-1.5 text-xs font-bold text-white">
+                        {unread}
+                        <span className="sr-only"> new</span>
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+              {OpenPanel && (
+                <div className="mt-2 max-h-[60dvh] w-80 overflow-y-auto overscroll-contain">
+                  <OpenPanel />
                 </div>
               )}
             </div>
+            {/* Without a birth date someone counts as under 18, so an empty map
+                needs explaining (convex/access.ts). */}
+            {user && !user.birthDate && cornerPanel !== "profile" && (
+              <button
+                onClick={() => setCornerPanel("profile")}
+                className="pointer-events-auto mt-3 block w-72 rounded-2xl border border-amber-300 bg-amber-50 p-3 text-left text-sm text-amber-900 shadow-xl"
+              >
+                <span className="font-semibold">Add your birth date to meet new people.</span> Until
+                then, you only see plans with friends, and only friends see yours.
+              </button>
+            )}
             <div className="pointer-events-auto mt-3 w-72 rounded-2xl border border-neutral-200 bg-white p-3 shadow-xl">
             <div className="flex items-baseline justify-between gap-3">
               <label htmlFor="search-radius" className="text-sm font-semibold">
@@ -337,6 +376,9 @@ export default function Home() {
                 walkingRouteError={walkingRouteError}
                 sponsorName={selectedNotion.notion.sponsor?.businessName ?? null}
                 requiresApproval={selectedNotion.notion.requiresApproval === true}
+                hasStrangers={selectedNotion.hasStrangers}
+                refusal={selectedNotion.joinRefusal}
+                error={joinError}
                 onJoin={handleJoinSelectedNotion}
                 joining={joiningSelectedNotion}
               />

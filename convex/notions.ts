@@ -1,9 +1,12 @@
-import { internalMutation, mutation, query, MutationCtx, QueryCtx } from "./_generated/server";
+import { internalMutation, mutation, query, MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { Doc, Id } from "./_generated/dataModel";
+import { assertMayJoin, hasStrangers, joinRefusal, loadCircle, mayJoin, memberIds } from "./access";
 import { haversineMeters, latBand } from "./geo";
 import { publicProfile, requireMember, requireOwner, requireUserId } from "./identity";
 import { ensureCheckIn, markNoShows } from "./checkins";
+import { sendInvite, withdrawInvites } from "./invites";
+import { addMember, assertNotEnded, memberCount } from "./membership";
 import {
   digestsMatch,
   hashJoinPassword,
@@ -66,27 +69,20 @@ const sponsorValidator = v.object({
 });
 
 /**
- * What anyone signed in may see of a Notion: everything except the two
- * secrets. `inviteCode` is the invite link, so handing it to a stranger would
- * defeat the link; the password digest never leaves the server at all.
+ * What anyone signed in may see of a Notion: everything except its secrets.
+ * `inviteCode` is the invite link, so handing it to a stranger would defeat the
+ * link; the password digest never leaves the server at all; and `copiedFromId`
+ * would point at someone else's plan.
  */
 function publicNotion(notion: Doc<"notions">) {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- destructured off, deliberately dropped
-  const { inviteCode: _code, joinPassword: _password, ...rest } = notion;
+  const { inviteCode: _code, joinPassword: _password, copiedFromId: _source, ...rest } = notion;
   return { ...rest, hasJoinPassword: notion.joinPassword !== undefined };
 }
 
 /** Members additionally get the invite link, so they can pass it on. */
 function memberNotion(notion: Doc<"notions">) {
   return { ...publicNotion(notion), inviteCode: notion.inviteCode ?? null };
-}
-
-async function memberCount(ctx: QueryCtx | MutationCtx, notionId: Id<"notions">): Promise<number> {
-  const rows = await ctx.db
-    .query("members")
-    .withIndex("by_notion", (q) => q.eq("notionId", notionId))
-    .collect();
-  return rows.length;
 }
 
 function validateMemberCap(cap: number | undefined): number | undefined {
@@ -109,13 +105,6 @@ function validateHouseRules(text: string | undefined): string | undefined {
   return trimmed;
 }
 
-/** The activity is over once `endsAt` passes: turn a late joiner away. */
-function assertNotEnded(notion: Doc<"notions">) {
-  if (notion.endsAt !== undefined && notion.endsAt < Date.now()) {
-    throw new Error("This activity has already ended");
-  }
-}
-
 function hashOrThrow(password: string) {
   if (password.length < MIN_JOIN_PASSWORD_LENGTH || password.length > MAX_JOIN_PASSWORD_LENGTH) {
     throw new Error(
@@ -124,47 +113,6 @@ function hashOrThrow(password: string) {
   }
   const salt = newSalt();
   return { salt, hash: hashJoinPassword(password, salt) };
-}
-
-/**
- * The one place a `members` row is written after creation. Enforces the two
- * rules the lobby owns: a closed Notion takes nobody, and a full Notion takes
- * nobody. Returns the existing membership unchanged on a rejoin, so a second
- * click on an invite link is never an error.
- */
-async function addMember(
-  ctx: MutationCtx,
-  notion: Doc<"notions">,
-  userId: Id<"users">,
-): Promise<Id<"members">> {
-  const existing = await ctx.db
-    .query("members")
-    .withIndex("by_notion_and_user", (q) => q.eq("notionId", notion._id).eq("userId", userId))
-    .unique();
-  if (existing) {
-    // A rejoin still needs the check-in row (members added before the
-    // check-in system shipped).
-    await ensureCheckIn(ctx, notion._id, userId);
-    return existing._id;
-  }
-
-  if (notion.state === "closed") throw new Error("This Notion is closed");
-  assertNotEnded(notion);
-  if (notion.memberCap !== undefined) {
-    const count = await memberCount(ctx, notion._id);
-    if (count >= notion.memberCap) throw new Error("This Notion is full");
-  }
-
-  const memberId = await ctx.db.insert("members", {
-    notionId: notion._id,
-    userId,
-    role: "member",
-    joinedAt: Date.now(),
-  });
-  // The check-in starts here, at join time, and stays pending until the user
-  // opts into a single location read at the place (plan.md section 5).
-  await ensureCheckIn(ctx, notion._id, userId);
-  return memberId;
 }
 
 async function insertNotion(
@@ -235,10 +183,8 @@ async function insertNotion(
   }
 
   const invited = [...new Set(args.invitedUserIds)].filter((id) => id !== args.createdBy);
+  // Inviting more people than fit is fine: the cap is checked at each yes.
   const memberCap = validateMemberCap(args.memberCap);
-  if (memberCap !== undefined && invited.length + 1 > memberCap) {
-    throw new Error("You invited more people than the member cap allows");
-  }
 
   const notionId = await ctx.db.insert("notions", {
     title,
@@ -277,14 +223,28 @@ async function insertNotion(
   });
   await ensureCheckIn(ctx, notionId, args.createdBy);
 
-  for (const userId of invited) {
-    await ctx.db.insert("members", { notionId, userId, role: "member", joinedAt: Date.now() });
-    await ensureCheckIn(ctx, notionId, userId);
+  // Being invited is not being in: only a yes makes a member. Anyone who may not
+  // be invited is skipped. A screen that needs to say so calls `invites.send`.
+  for (const toUserId of invited) {
+    await sendInvite(ctx, {
+      notionId,
+      fromUserId: args.createdBy,
+      toUserId,
+      sentBy: args.origin === "ai" ? "helper" : "person",
+    });
   }
 
   return notionId;
 }
 
+/** At most this many nearby Notions, nearest first, are checked and shown. */
+const OPEN_LIMIT = 200;
+
+/**
+ * Open Notions near the caller. Only ones they could join: a plan with someone
+ * they may not meet (convex/access.ts) is left out, so no stranger ever sees
+ * where someone under 18 is going, or where someone who blocked them is.
+ */
 export const open = query({
   args: { lat: v.number(), lng: v.number(), radiusMeters: v.number() },
   handler: async (ctx, args) => {
@@ -297,11 +257,13 @@ export const open = query({
         q.eq("state", "open").gte("lat", band.min).lte("lat", band.max),
       )
       .take(1000);
-    const nearbyPublic = inBand.filter(
-      (n) =>
-        n.type !== "private" &&
-        haversineMeters(args.lat, args.lng, n.lat, n.lng) <= args.radiusMeters,
-    );
+    const nearbyPublic = inBand
+      .filter((n) => n.type !== "private")
+      .map((n) => ({ n, distance: haversineMeters(args.lat, args.lng, n.lat, n.lng) }))
+      .filter(({ distance }) => distance <= args.radiusMeters)
+      .sort((a, b) => a.distance - b.distance)
+      .slice(0, OPEN_LIMIT)
+      .map(({ n }) => n);
 
     // A private Notion never appears in public discovery. Its owner still
     // sees it on their map, even outside the usual nearby-radius rule, so
@@ -311,7 +273,15 @@ export const open = query({
       .withIndex("by_created_by_and_state", (q) => q.eq("createdBy", userId).eq("state", "open"))
       .take(100);
 
-    return [...nearbyPublic, ...own.filter((n) => n.type === "private")].map(publicNotion);
+    const circle = await loadCircle(ctx, userId);
+    const shown = await Promise.all(
+      [...nearbyPublic, ...own.filter((n) => n.type === "private")].map(async (n) => {
+        const group = await memberIds(ctx, n._id);
+        if (!group.includes(userId) && !(await mayJoin(ctx, circle, group))) return null;
+        return { ...publicNotion(n), hasStrangers: hasStrangers(circle, group) };
+      }),
+    );
+    return shown.filter((n) => n !== null);
   },
 });
 
@@ -350,12 +320,26 @@ export const get = query({
       .withIndex("by_notion", (q) => q.eq("notionId", notionId))
       .collect();
 
+    const isMember = memberRows.some((m) => m.userId === userId);
+    // Someone who may not join is not shown who is in it either.
+    const circle = await loadCircle(ctx, userId);
+    const refusal = await joinRefusal(ctx, circle, notionId);
+
     // Members see each other's about-me profile, not each other's email.
     const members = await Promise.all(
-      memberRows.map(async (m) => ({ ...m, user: publicProfile(await ctx.db.get(m.userId)) })),
+      (refusal ? [] : memberRows).map(async (m) => ({
+        ...m,
+        user: publicProfile(await ctx.db.get(m.userId)),
+      })),
     );
+    // For the people inside: how many invites are still waiting for an answer.
+    const waiting = isMember
+      ? await ctx.db
+          .query("notionInvites")
+          .withIndex("by_notion_and_state", (q) => q.eq("notionId", notionId).eq("state", "pending"))
+          .take(100)
+      : [];
 
-    const isMember = memberRows.some((m) => m.userId === userId);
     const isOwner = notion.createdBy === userId;
 
     // The caller's own request state, so a non-member can be shown "waiting for
@@ -378,9 +362,9 @@ export const get = query({
     // pin's coordinates, or the Notion's base point when unset — so a caller
     // (the walking-route target, say) never has to load the pins itself. A pin
     // is only followed when the caller may see the plan (a member, or any
-    // non-private Notion); otherwise it falls back to the base point, which is
+    // non-private Notion they could join); otherwise it falls back to the base point, which is
     // already public.
-    const canSeePlan = isMember || notion.type !== "private";
+    const canSeePlan = isMember || (notion.type !== "private" && !refusal);
     const resolvePoint = async (pinId: Id<"mapPins"> | undefined) => {
       if (pinId && canSeePlan) {
         const pin = await ctx.db.get(pinId);
@@ -396,6 +380,11 @@ export const get = query({
       isFull: notion.memberCap !== undefined && memberRows.length >= notion.memberCap,
       myJoinRequest: myRequest?.state ?? null,
       pendingRequestCount,
+      pendingInviteCount: waiting.length,
+      // Why the caller may not join (convex/access.ts), or null.
+      joinRefusal: refusal,
+      // Decides whether to show the safety note before joining.
+      hasStrangers: hasStrangers(circle, memberRows.map((m) => m.userId)),
       enterPoint: await resolvePoint(notion.enterPinId),
       exitPoint: await resolvePoint(notion.exitPinId),
     };
@@ -432,6 +421,9 @@ async function requestToJoin(
 ): Promise<Id<"joinRequests">> {
   if (notion.state === "closed") throw new Error("This Notion is closed");
   assertNotEnded(notion);
+  // Checked before asking as well as on approval, so a request never shows
+  // someone to an owner they may not meet.
+  await assertMayJoin(ctx, userId, notion._id);
 
   const existing = await ctx.db
     .query("joinRequests")
@@ -469,18 +461,25 @@ export const join = mutation({
       .query("members")
       .withIndex("by_notion_and_user", (q) => q.eq("notionId", notionId).eq("userId", userId))
       .unique();
-    // A private Notion has no open door: use the invite link or the name and
-    // password. Members and people invited at creation fall through to the
-    // rejoin path above.
-    if (!alreadyIn && notion.type === "private" && notion.createdBy !== userId) {
+    // Someone holding an unanswered invite was already let in by a member, so
+    // joining is their yes.
+    const invite = await ctx.db
+      .query("notionInvites")
+      .withIndex("by_notion_and_to_user", (q) => q.eq("notionId", notionId).eq("toUserId", userId))
+      .unique();
+    const letIn = alreadyIn !== null || invite?.state === "pending" || notion.createdBy === userId;
+
+    // A private Notion has no open door: use an invite, the invite link, or the
+    // name and password. Members fall through to the rejoin path.
+    if (!letIn && notion.type === "private") {
       throw new Error("This Notion is private. Use its invite link or its join password.");
     }
 
     // The approval-required lobby setting (plan.md 3.3). Only the open door is
-    // gated: a member rejoining, and the owner, pass straight through. The
-    // invite link and the name-and-password door have their own mutations and
+    // gated: a member rejoining, someone invited, and the owner pass straight
+    // through. The invite link and the name-and-password door have their own mutations and
     // are never gated, because sharing them is itself the owner's approval.
-    if (!alreadyIn && notion.requiresApproval && notion.createdBy !== userId) {
+    if (!letIn && notion.requiresApproval) {
       await requestToJoin(ctx, notion, userId);
       return { status: "requested" as const };
     }
@@ -494,13 +493,13 @@ export const join = mutation({
 export const listJoinRequests = query({
   args: { notionId: v.id("notions") },
   handler: async (ctx, { notionId }) => {
-    await requireOwner(ctx, notionId);
+    const { blocked } = await loadCircle(ctx, await requireOwner(ctx, notionId));
     const requests = await ctx.db
       .query("joinRequests")
       .withIndex("by_notion_and_state", (q) => q.eq("notionId", notionId).eq("state", "pending"))
       .take(100);
     return await Promise.all(
-      requests.map(async (request) => ({
+      requests.filter((request) => !blocked.has(request.userId)).map(async (request) => ({
         _id: request._id,
         userId: request.userId,
         createdAt: request.createdAt,
@@ -580,6 +579,7 @@ export const inviteePreview = query({
       .query("members")
       .withIndex("by_notion_and_user", (q) => q.eq("notionId", notion._id).eq("userId", userId))
       .unique();
+    const circle = await loadCircle(ctx, userId);
 
     return {
       notionId: notion._id,
@@ -603,6 +603,9 @@ export const inviteePreview = query({
       // is one, the link narrows the search and the password still decides.
       needsPassword: notion.joinPassword !== undefined,
       alreadyMember: membership !== null,
+      // Why the caller may not join (convex/access.ts), or null.
+      joinRefusal: await joinRefusal(ctx, circle, notion._id),
+      hasStrangers: hasStrangers(circle, await memberIds(ctx, notion._id)),
     };
   },
 });
@@ -851,6 +854,7 @@ export const close = mutation({
     // Closing the Notion is what settles the no-show question, so a member who
     // arrived late still counts as arrived.
     await markNoShows(ctx, notionId);
+    await withdrawInvites(ctx, notionId);
   },
 });
 

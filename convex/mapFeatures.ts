@@ -1,6 +1,7 @@
 import { action, internalQuery, mutation, MutationCtx, query } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
+import { joinRefusal, loadCircle } from "./access";
 import { publicProfile, requireMember, requireUserId } from "./identity";
 import { haversineMeters } from "./geo";
 import { getWalkingRouteCached } from "./walking";
@@ -168,7 +169,10 @@ export const previewFeatures = query({
       .query("members")
       .withIndex("by_notion_and_user", (q) => q.eq("notionId", notionId).eq("userId", userId))
       .unique();
-    const canSeePlan = membership !== null || notion.type !== "private";
+    const canSeePlan =
+      membership !== null ||
+      (notion.type !== "private" &&
+        (await joinRefusal(ctx, await loadCircle(ctx, userId), notionId)) === null);
     if (!canSeePlan) return { pins: [], routes: [], enterPinId: null, exitPinId: null };
 
     const pins = await ctx.db

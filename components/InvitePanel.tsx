@@ -4,8 +4,10 @@ import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
+import { InviteFriends } from "@/components/InviteFriends";
 import { InviteShare } from "@/components/InviteShare";
 import { PickedPlace, PlacePicker } from "@/components/PlacePicker";
+import { errorText } from "@/lib/errorText";
 import {
   HOUSE_RULES_MAX_LENGTH,
   MEMBER_CAP_MAX,
@@ -59,7 +61,7 @@ export function InvitePanel({ notionId, isOwner }: InvitePanelProps) {
       await work();
       setNote(done);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "That didn’t work.");
+      setError(errorText(cause));
     } finally {
       setBusy(false);
     }
@@ -74,6 +76,7 @@ export function InvitePanel({ notionId, isOwner }: InvitePanelProps) {
 
   return (
     <div className="space-y-3">
+      {lobby.state !== "closed" && <InviteFriends notionId={notionId} />}
       <InviteShare notionId={notionId} isOwner={isOwner} />
 
       {isOwner && requests && requests.length > 0 && (

@@ -7,6 +7,7 @@ import { api } from "@/convex/_generated/api";
 import { useCurrentUser } from "@/lib/currentUser";
 import { ReviewStanding } from "@/components/ReviewStanding";
 import { IdCheckPanel } from "@/components/IdCheckPanel";
+import { PrivacySettings } from "@/components/PrivacySettings";
 
 // Lets the signed-in user view and edit their own about-me profile
 // (plan.md section 2). It takes no userId: `api.users.me` reads the caller
@@ -76,6 +77,9 @@ export function ProfileEditor() {
           <div className="mt-1">
             <ReviewStanding />
           </div>
+        </div>
+        <div className="mt-3 border-t border-neutral-200 pt-3">
+          <PrivacySettings />
         </div>
         {/* The ID check lives on the profile because that is where the gate in
             the creation UI sends people (plan.md 3.5). */}

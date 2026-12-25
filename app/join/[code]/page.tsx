@@ -4,6 +4,8 @@ import { use, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
 import { api } from "@/convex/_generated/api";
+import { SafetyNote } from "@/components/SafetyNote";
+import { errorText } from "@/lib/errorText";
 import { moodById } from "@/lib/moods";
 
 /**
@@ -46,7 +48,7 @@ export default function JoinByInvite({ params }: { params: Promise<{ code: strin
   const mood = moodById(preview.mood);
   const closed = preview.state === "closed";
   // Someone already in the room can always go back to it, open or closed.
-  const blocked = !preview.alreadyMember && (closed || preview.isFull);
+  const blocked = !preview.alreadyMember && (closed || preview.isFull || preview.joinRefusal !== null);
 
   async function handleJoin() {
     setJoining(true);
@@ -58,7 +60,7 @@ export default function JoinByInvite({ params }: { params: Promise<{ code: strin
       });
       router.push(`/notion/${notionId}`);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn’t join this Notion.");
+      setError(errorText(cause, "Couldn’t join this Notion."));
       setJoining(false);
     }
   }
@@ -109,6 +111,10 @@ export default function JoinByInvite({ params }: { params: Promise<{ code: strin
           </div>
         )}
 
+        {preview.hasStrangers && !blocked && !preview.alreadyMember && <SafetyNote />}
+        {!closed && preview.joinRefusal && (
+          <p className="mt-3 text-sm text-neutral-700">{preview.joinRefusal}</p>
+        )}
         {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
         {closed && <p className="mt-3 text-sm text-neutral-500">This Notion has closed.</p>}
         {!closed && preview.isFull && !preview.alreadyMember && (

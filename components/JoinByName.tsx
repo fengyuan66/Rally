@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useMutation } from "convex/react";
 import { useRouter } from "next/navigation";
 import { api } from "@/convex/_generated/api";
+import { errorText } from "@/lib/errorText";
 
 /**
  * plan.md 3.3: "a user joins a Notion by its name and password, not by a
@@ -29,7 +30,7 @@ export function JoinByName() {
       const notionId = await joinByName({ name: name.trim(), password });
       router.push(`/notion/${notionId}`);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn’t join that Notion.");
+      setError(errorText(cause, "Couldn’t join that Notion."));
       setJoining(false);
     }
   }
