@@ -24,6 +24,7 @@ import { leaveInMinutesFor, MIN_YESES_MIN } from "../lib/notionJoin";
 import { localTime } from "../lib/openingHours";
 import { placeRegionAt } from "../lib/placeRegions";
 import { categoryById } from "../lib/places";
+import { handExpiresAt } from "../lib/when";
 
 // Lobby robots: they look at the raised hands in one part of a city, draft plans
 // and invite people. The AI proposes and this file decides.
@@ -221,7 +222,8 @@ const seenPrefix = (hand: Hand) => `${hand._id}:${hand.lastSeenAt}:`;
 
 /** The stretch of time a hand is up for. "Tonight" starts at five, "weekend" on Saturday. */
 function freeTime(hand: Hand, now: number): { from: number; until: number } {
-  const until = hand.expiresAt ?? now + 2 * HOUR;
+  // A demo hand never runs out, but it still says "tonight" or "weekend".
+  const until = hand.expiresAt ?? handExpiresAt(hand.when ?? "now", zoneAt(hand.lat, hand.lng), now);
   // They run out at four in the morning and at midnight on Sunday (lib/when.ts).
   const starts = { now, tonight: until - 11 * HOUR, weekend: until - 2 * DAY }[hand.when ?? "now"];
   return { from: Math.max(now, starts), until };

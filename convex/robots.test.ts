@@ -255,6 +255,18 @@ describe("a robot in the Lobby", () => {
     expect(sent).toContain("ramen?");
   });
 
+  test("a demo hand for the weekend goes with a real one for the weekend", async () => {
+    const t = setup();
+    await town(t);
+    const { ana, ben } = await people(t, "ana", "ben");
+    await raise(t, ana, { when: "weekend", expiresAt: Date.parse("2026-06-29T07:00:00Z") });
+    await raise(t, ben, { when: "weekend", expiresAt: undefined, isDemo: true });
+    await look(t);
+    const [one, other] = briefs[0].hands;
+    expect(one.times.length).toBeGreaterThan(0);
+    expect(other.times).toEqual(one.times);
+  });
+
   test("demo people never set a robot off by themselves", async () => {
     const t = setup();
     await town(t);
