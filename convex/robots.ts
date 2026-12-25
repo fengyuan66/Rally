@@ -11,7 +11,7 @@ import {
 import { api, internal } from "./_generated/api";
 import { Doc, Id } from "./_generated/dataModel";
 import { Circle, handOf, isHandUp, loadCircle, mayMatch, maySeeHand } from "./access";
-import { askAi, hasAi } from "./ai";
+import { askAi, hasAi, robotCallsAllowed } from "./ai";
 import { AREA_REACH_METERS, haversineMeters, latBand, roughArea } from "./geo";
 import { partyMemberIds } from "./hands";
 import { sendInvite } from "./invites";
@@ -52,9 +52,10 @@ const DAY = 24 * HOUR;
 const LOOK_EVERY_MS = 3 * MINUTE;
 /** After the AI fails, the area waits longer. */
 const REST_AFTER_FAILURE_MS = 15 * MINUTE;
-/** Calls for all of Rally together. */
-export const MAX_CALLS_PER_HOUR = 60;
-export const MAX_CALLS_PER_DAY = 500;
+/** Room for an answer with ten plans in it. Calls an hour and a day: `robotCallsAllowed`. */
+const ANSWER_ROOM = 1_800;
+/** Nobody is watching a robot think, so it can wait out a limit that is counted by the minute. */
+const PATIENCE_MS = 65_000;
 
 // --- How much is looked at. ---
 const AREA_LAT_DEG = 0.1; // About 11 km each way.
@@ -74,8 +75,11 @@ const MAX_GROUP = 12;
 /** Time to answer and get there. */
 const SOONEST_START_MS = 30 * MINUTE;
 const LATEST_START_MS = 8 * DAY;
-const PLACES_PER_MOOD = 14;
-const OTHER_KINDS = 16;
+// Enough to choose from. More costs more, and makes the AI's choice worse, not better.
+const PLACES_PER_MOOD = 9;
+const SAME_KIND_PER_MOOD = 3;
+const OTHER_KINDS = 12;
+const TIMES_OFFERED = 18;
 const DEFAULT_TIME_ZONE = "America/Vancouver";
 
 /** A place is not suggested again to someone who passed on it this recently. */
@@ -146,7 +150,8 @@ export const bookCall = internalMutation({
       .take(24);
     const thisHour = lastDay.find((row) => row.hour === hour);
     const today = lastDay.reduce((sum, row) => sum + row.calls, 0);
-    if ((thisHour?.calls ?? 0) >= MAX_CALLS_PER_HOUR || today >= MAX_CALLS_PER_DAY) return false;
+    const { perHour, perDay } = robotCallsAllowed();
+    if ((thisHour?.calls ?? 0) >= perHour || today >= perDay) return false;
     if (thisHour) await ctx.db.patch(thisHour._id, { calls: thisHour.calls + 1 });
     else await ctx.db.insert("robotCalls", { hour, calls: 1 });
     return true;
@@ -374,7 +379,7 @@ function startTimes(hands: LookHand[], now: number, timeZone: string): number[] 
     if (hour < 10 || hour > 22 || (at > now + 12 * HOUR && hour % 2 === 1)) continue;
     if (wanted(at)) times.push(at);
   }
-  return [...new Set(times)].slice(0, 28);
+  return [...new Set(times)].slice(0, TIMES_OFFERED);
 }
 
 const clock = (at: number, timeZone: string) =>
@@ -403,7 +408,13 @@ async function findPlaces(ctx: ActionCtx, look: Look, times: number[], timeZone:
     const found: FoundPlace[] = await ctx.runQuery(api.places.nearby, { ...around, mood, limit: 80 });
     // Downtown, the nearest are whatever shares the block, so take the best known.
     const best = found.filter(usable).sort((a, b) => (b.rank ?? 0) - (a.rank ?? 0));
-    for (const place of best.slice(0, PLACES_PER_MOOD)) chosen.set(place._id, place);
+    const ofKind = new Map<string, number>();
+    const mixed = best.filter((place) => {
+      const kind = outingKind(place);
+      ofKind.set(kind, (ofKind.get(kind) ?? 0) + 1);
+      return ofKind.get(kind)! <= SAME_KIND_PER_MOOD;
+    });
+    for (const place of mixed.slice(0, PLACES_PER_MOOD)) chosen.set(place._id, place);
   }
   // What someone typed may call for a kind of place their mood does not cover.
   const anywhere: FoundPlace[] = await ctx.runQuery(api.places.nearby, { ...around, limit: 400 });
@@ -449,7 +460,6 @@ function briefFor(hands: LookHand[], places: FoundPlace[], times: number[], look
       id: place._id,
       name: place.name,
       kind: (place.icon ?? categoryById(place.category)?.label ?? place.category).replace(/-/g, " "),
-      hours: place.openingHours?.slice(0, 120) ?? null,
       closedAt: indexesWhere(times, (at) => openFor(place, at, 60, timeZone) === "closed"),
       tooFarFor: indexesWhere(hands, (hand) => !isNear(hand, place)),
     })),
@@ -463,7 +473,18 @@ function briefFor(hands: LookHand[], places: FoundPlace[], times: number[], look
 /** The AI's ideas for these hands. Null when it has been asked enough for now. */
 async function askForIdeas(ctx: ActionCtx, brief: Brief): Promise<Idea[] | null> {
   const booked: boolean = await ctx.runMutation(internal.robots.bookCall, {});
-  return booked ? readIdeas(await askAi(writeBrief(brief)), brief) : null;
+  if (!booked) return null;
+  const { rules, data } = writeBrief(brief);
+  const answer = await askAi({
+    messages: [
+      { role: "system", content: rules },
+      { role: "user", content: data },
+    ],
+    room: ANSWER_ROOM,
+    temperature: 0.7,
+    patienceMs: PATIENCE_MS,
+  });
+  return readIdeas(answer, brief);
 }
 
 /**

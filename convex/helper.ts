@@ -2,6 +2,7 @@ import { ConvexError, Infer, v } from "convex/values";
 import { action, ActionCtx, internalMutation, internalQuery, mutation } from "./_generated/server";
 import { api, internal } from "./_generated/api";
 import { Doc, Id } from "./_generated/dataModel";
+import { AiMessage, askAi } from "./ai";
 import { loadCircle, mayInvite, memberIds } from "./access";
 import { roughArea } from "./geo";
 import { visibleHands } from "./hands";
@@ -39,10 +40,6 @@ import { isTimeZone, localDate, momentOf, whenById } from "../lib/when";
 //   plan" can therefore not borrow the owner's powers.
 // - What was done is written here, from what really happened, not by the AI.
 
-const MODEL = "google/gemini-3.5-flash-lite";
-const GMI_URL = "https://api.gmi-serving.com/v1/chat/completions";
-const AI_GIVES_UP_AFTER_MS = 25_000;
-
 const HELPER_DOWN =
   "The helper isn’t available right now. Everything else still works, so you can do it by hand.";
 const HELPER_MUDDLED = "The helper got muddled. Try saying it another way.";
@@ -75,37 +72,10 @@ const BLURB_MAX_LENGTH = 600;
 // The AI
 // ---------------------------------------------------------------------------
 
-type AiMessage = { role: "system" | "user" | "assistant"; content: string };
-
 /** The one way this file calls the AI. Tests put a fake in its place. */
-export const ai = { answer: askGmi };
-
-async function askGmi(messages: AiMessage[]): Promise<string> {
-  const apiKey = process.env.GMI_API_KEY;
-  if (!apiKey) throw new Error("GMI_API_KEY is not set on this deployment");
-  const giveUp = new AbortController();
-  const timer = setTimeout(() => giveUp.abort(), AI_GIVES_UP_AFTER_MS);
-  try {
-    const response = await fetch(GMI_URL, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: MODEL,
-        messages,
-        max_tokens: 1200,
-        temperature: 0.4,
-        response_format: { type: "json_object" },
-      }),
-      signal: giveUp.signal,
-    });
-    if (!response.ok) throw new Error(`The AI service answered ${response.status}`);
-    const content: unknown = (await response.json())?.choices?.[0]?.message?.content;
-    if (typeof content !== "string") throw new Error("The AI service answered with nothing");
-    return content;
-  } finally {
-    clearTimeout(timer);
-  }
-}
+export const ai = {
+  answer: (messages: AiMessage[]) => askAi({ messages, room: 1_200, temperature: 0.4 }),
+};
 
 type Step = Record<string, unknown> & { do: string };
 

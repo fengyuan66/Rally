@@ -5,6 +5,7 @@ import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { PickedPlace, PlacePicker } from "@/components/PlacePicker";
+import { errorText } from "@/lib/errorText";
 
 interface TripPlannerProps {
   notionId: Id<"notions">;
@@ -43,7 +44,7 @@ export function TripPlanner({ notionId, location, onViewOnMap }: TripPlannerProp
     try {
       await generateItinerary({ notionId });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to generate itinerary");
+      setError(errorText(err, "The trip planner didn’t answer. Try again."));
     } finally {
       setGenerating(false);
     }

@@ -25,7 +25,6 @@ export type BriefPlace = {
   id: Id<"places">;
   name: string;
   kind: string;
-  hours: string | null;
   /** Times when it is known to be closed, and the hands it is too far for. */
   closedAt: number[];
   tooFarFor: number[];
@@ -98,7 +97,6 @@ export function writeBrief(brief: Brief): { rules: string; data: string } {
         id: p(i),
         name: place.name,
         kind: place.kind,
-        ...(place.hours ? { hours: place.hours } : {}),
         ...(place.closedAt.length > 0 ? { closedAt: place.closedAt.map(t) } : {}),
         ...(place.tooFarFor.length > 0 ? { tooFarFor: place.tooFarFor.map(h) } : {}),
       })),

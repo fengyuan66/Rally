@@ -4,7 +4,6 @@ import { api, internal } from "./_generated/api";
 import { Doc, Id } from "./_generated/dataModel";
 import { PLAN_REFUSAL } from "./access";
 import { askAi } from "./ai";
-import { MAX_CALLS_PER_DAY, MAX_CALLS_PER_HOUR } from "./robots";
 import { tileKeyAt } from "../lib/placeTiles";
 import {
   befriend,
@@ -21,7 +20,8 @@ import {
 
 // The AI is a fake here, told what to answer. Its answers are often bad on
 // purpose: whatever it says, the server has to stay in charge.
-vi.mock("./ai", () => ({ hasAi: () => true, askAi: vi.fn() }));
+const ALLOWED = { perHour: 60, perDay: 500 };
+vi.mock("./ai", () => ({ hasAi: () => true, askAi: vi.fn(), robotCallsAllowed: () => ALLOWED }));
 
 // Friday 26 June 2026, 7 in the evening in Victoria.
 const NOW = Date.parse("2026-06-27T02:00:00Z");
@@ -39,8 +39,8 @@ let briefs: Brief[];
 
 /** What the AI answers, in turn. After the last one it has no more ideas. */
 function aiSays(...answers: ((brief: Brief) => Answer)[]) {
-  vi.mocked(askAi).mockImplementation(async ({ data }) => {
-    const brief = JSON.parse(data) as Brief;
+  vi.mocked(askAi).mockImplementation(async ({ messages }) => {
+    const brief = JSON.parse(messages[1].content) as Brief;
     const answer = answers[briefs.push(brief) - 1]?.(brief) ?? { plans: [] };
     if (answer instanceof Error) throw answer;
     return typeof answer === "string" ? answer : JSON.stringify(answer);
@@ -493,7 +493,8 @@ describe("a badly behaved AI", () => {
     });
     expect((await invitesOf(ana))[0].reason).toBe("You all have a hand up in the Lobby at the same time.");
     // The order went to the AI as data, apart from its instructions.
-    const [{ rules, data }] = vi.mocked(askAi).mock.calls[0];
+    const [{ messages }] = vi.mocked(askAi).mock.calls[0];
+    const [rules, data] = messages.map(({ content }) => content);
     expect(rules).not.toContain("old mill");
     expect(JSON.parse(data).hands.map((hand: { words: string }) => hand.words)).toContain(
       order.replace("Mal", "someone"),
@@ -579,7 +580,7 @@ describe("what it costs", () => {
     const t = setup();
     await town(t);
     const book = () => t.mutation(internal.robots.bookCall, {});
-    for (let i = 0; i < MAX_CALLS_PER_HOUR; i++) expect(await book()).toBe(true);
+    for (let i = 0; i < ALLOWED.perHour; i++) expect(await book()).toBe(true);
     expect(await book()).toBe(false);
 
     const { ana, ben } = await people(t, "ana", "ben");
@@ -587,12 +588,12 @@ describe("what it costs", () => {
     await look(t);
     expect(askAi).not.toHaveBeenCalled();
 
-    let booked = MAX_CALLS_PER_HOUR;
+    let booked = ALLOWED.perHour;
     for (let hour = 0; hour < 23; hour++) {
       vi.advanceTimersByTime(HOUR);
       while (await book()) booked++;
     }
-    expect(booked).toBe(MAX_CALLS_PER_DAY);
+    expect(booked).toBe(ALLOWED.perDay);
   });
 });
 
