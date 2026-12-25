@@ -29,6 +29,7 @@ import {
 import { haversineMeters } from "@/convex/geo";
 import { errorText } from "@/lib/errorText";
 import { saveLobbyLocation } from "@/lib/lobbyLocation";
+import { leaveText } from "@/lib/notionJoin";
 
 // MapLibre touches `window` at import time, so it can't run on the server.
 const RallyMap = dynamic(() => import("@/components/RallyMap"), { ssr: false });
@@ -382,7 +383,7 @@ export default function Home() {
                 blurb={selectedNotion.notion.blurb}
                 placeName={selectedNotion.notion.placeName}
                 memberNames={selectedNotion.members.filter((m) => m.userId !== userId).map((m) => m.user?.name ?? "someone")}
-                leaveInMinutes={selectedNotion.notion.leaveInMinutes}
+                leaves={leaveText(selectedNotion.notion)}
                 walkMinutes={walkingRoute ? Math.max(1, Math.ceil(walkingRoute.durationSeconds / 60)) : null}
                 walkingRouteError={walkingRouteError}
                 sponsorName={selectedNotion.notion.sponsor?.businessName ?? null}

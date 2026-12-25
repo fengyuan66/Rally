@@ -68,3 +68,28 @@ export function leaveInMinutesFor(startsAt: number, walkMinutes: number, now = D
   const untilStart = Math.round((startsAt - now) / 60_000);
   return Math.max(0, untilStart - walkMinutes);
 }
+
+/** Further ahead than this, the start says more than a count of minutes. */
+const COUNT_DOWN_MINUTES = 180;
+
+/** When to set off, for the map card and the room. Null once the plan is over. */
+export function leaveText(
+  notion: { state: string; startsAt?: number; leaveInMinutes: number; walkMinutes: number },
+  now = Date.now(),
+): string | null {
+  if (notion.state === "closed") return null;
+  if (notion.startsAt === undefined) {
+    return notion.leaveInMinutes > 0 ? `leave in ${notion.leaveInMinutes} min` : "no time set yet";
+  }
+  if (notion.startsAt <= now) return "already started";
+  const minutes = leaveInMinutesFor(notion.startsAt, notion.walkMinutes, now);
+  if (minutes <= COUNT_DOWN_MINUTES) return minutes === 0 ? "leave now" : `leave in ${minutes} min`;
+  const start = new Date(notion.startsAt).toLocaleString(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  return `starts ${start}`;
+}

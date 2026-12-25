@@ -7,7 +7,8 @@ interface NotionCardProps {
   blurb: string;
   placeName: string;
   memberNames: string[];
-  leaveInMinutes: number;
+  /** When to set off, from `leaveText`. */
+  leaves: string | null;
   walkMinutes: number | null;
   walkingRouteError?: string | null;
   /** The sponsoring business, on a Business / Sponsored Notion (plan.md 3.2). */
@@ -30,7 +31,7 @@ export function NotionCard({
   blurb,
   placeName,
   memberNames,
-  leaveInMinutes,
+  leaves,
   walkMinutes,
   walkingRouteError,
   sponsorName,
@@ -63,7 +64,7 @@ export function NotionCard({
         )}
       </p>
       <p className="mt-1 text-sm text-neutral-500">
-        {placeName} · leave in {leaveInMinutes} min · {walkMinutes === null ? walkingRouteError ? "walking route unavailable" : "calculating walking route…" : `${walkMinutes}-min walk`}
+        {placeName}{leaves && ` · ${leaves}`} · {walkMinutes === null ? walkingRouteError ? "walking route unavailable" : "calculating walking route…" : `${walkMinutes}-min walk`}
       </p>
       {walkingRouteError && <p className="mt-1 text-xs text-amber-700">{walkingRouteError}</p>}
       {hasStrangers && !refusal && <SafetyNote />}

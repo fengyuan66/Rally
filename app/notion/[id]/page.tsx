@@ -9,6 +9,7 @@ import { Id } from "@/convex/_generated/dataModel";
 import { useCurrentUser } from "@/lib/currentUser";
 import { errorText } from "@/lib/errorText";
 import { moodById } from "@/lib/moods";
+import { leaveText } from "@/lib/notionJoin";
 import { MinimumNote } from "@/components/MinimumNote";
 import { SafetyNote } from "@/components/SafetyNote";
 import { VotingPanel } from "@/components/VotingPanel";
@@ -358,6 +359,7 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
     ? (tab as TabId)
     : fallbackTab;
   const mood = moodById(notion.mood);
+  const leaves = leaveText(notion);
   const statusPins: StatusPin[] = (nearby ?? [])
     .filter((entry) => entry.user)
     .map((entry) => ({
@@ -521,7 +523,7 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
             )}
             <h1 className="text-xl font-bold">{mood?.emoji} {notion.title}</h1>
             <p className="text-neutral-600">{notion.blurb}</p>
-            <p className="mt-1 text-sm text-neutral-500">{notion.placeName}{notion.placeAddress ? ` · ${notion.placeAddress}` : ""} · leave in {notion.leaveInMinutes} min · {walkingRoute ? `${Math.max(1, Math.ceil(walkingRoute.durationSeconds / 60))}-min walk` : "calculating walking route…"}</p>
+            <p className="mt-1 text-sm text-neutral-500">{notion.placeName}{notion.placeAddress ? ` · ${notion.placeAddress}` : ""}{leaves && ` · ${leaves}`}{notion.state !== "closed" && ` · ${walkingRoute ? `${Math.max(1, Math.ceil(walkingRoute.durationSeconds / 60))}-min walk` : "calculating walking route…"}`}</p>
             {notion.startsAt !== undefined && (
               <p className="mt-1 text-sm text-neutral-500">🕒 {new Date(notion.startsAt).toLocaleString()}</p>
             )}
