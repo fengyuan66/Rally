@@ -36,6 +36,10 @@ async function checkReviewer(
   if (notion.state !== "closed") {
     return { ok: false, reason: "Reviews open after the Notion closes.", notion, members };
   }
+  // It closed because too few people said yes, so nobody was meant to turn up.
+  if (notion.planState === "fell_through") {
+    return { ok: false, reason: "This plan never happened, so there is nothing to review.", notion, members };
+  }
   // Only people who were actually in the group may review it.
   if (!members.some((m) => m.userId === reviewerId)) {
     return { ok: false, reason: "Only members of this Notion can review it.", notion, members };

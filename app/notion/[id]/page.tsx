@@ -9,6 +9,7 @@ import { Id } from "@/convex/_generated/dataModel";
 import { useCurrentUser } from "@/lib/currentUser";
 import { errorText } from "@/lib/errorText";
 import { moodById } from "@/lib/moods";
+import { MinimumNote } from "@/components/MinimumNote";
 import { SafetyNote } from "@/components/SafetyNote";
 import { VotingPanel } from "@/components/VotingPanel";
 import { SchedulingPanel } from "@/components/SchedulingPanel";
@@ -341,13 +342,18 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
   const toolsLocation = location ?? { lat: notion.lat, lng: notion.lng };
   const isOwner = notion.createdBy === currentUserId;
   const isClosed = notion.state === "closed";
+  // Closed for want of yeses: it never happened, so there is nobody to review.
+  const fellThrough = notion.planState === "fell_through";
   const visibleTabs = TABS.filter(
-    (item) => (!("closedOnly" in item) || isClosed) && (!("ready" in item) || item.ready),
+    (item) =>
+      (!("closedOnly" in item) || isClosed) &&
+      (!("ready" in item) || item.ready) &&
+      !(item.id === "review" && fellThrough),
   );
   const slotProps = { notionId, userId: currentUserId, isOwner, closed: isClosed };
   // A closed room opens on the review step; anything else opens on chat. An
   // explicit pick wins, unless that tab has since disappeared.
-  const fallbackTab: TabId = isClosed ? "review" : "chat";
+  const fallbackTab: TabId = isClosed && !fellThrough ? "review" : "chat";
   const activeTab: TabId = visibleTabs.some((item) => item.id === tab)
     ? (tab as TabId)
     : fallbackTab;
@@ -527,6 +533,14 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
               {notion.requiresApproval ? " · approval required" : ""}
               {notion.memberCap !== undefined ? ` · ${data.memberCount}/${notion.memberCap}` : ""}
             </p>
+            {notion.planState && notion.minYeses !== undefined && notion.answerBy !== undefined && (
+              <MinimumNote
+                planState={notion.planState}
+                minYeses={notion.minYeses}
+                answerBy={notion.answerBy}
+                memberCount={data.memberCount}
+              />
+            )}
             {notion.houseRules && (
               <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
                 📋 {notion.houseRules}

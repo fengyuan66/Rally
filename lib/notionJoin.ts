@@ -14,6 +14,9 @@ export const MAX_JOIN_PASSWORD_LENGTH = 72;
 /** The owner's "house rules" note (plan.md 3.3). A line or two, not an essay. */
 export const HOUSE_RULES_MAX_LENGTH = 500;
 
+/** Fewest people a plan can be told to need. Its owner is one of them. */
+export const MIN_YESES_MIN = 2;
+
 /** Long enough that guessing a link is hopeless, short enough to read aloud. */
 export const INVITE_CODE_LENGTH = 12;
 

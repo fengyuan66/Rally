@@ -162,8 +162,8 @@ export function PlacePicker({
         {location && places !== undefined && matches.length === 0 && !searching && (
           <p className="text-xs text-neutral-500">
             {places.length === 0
-              ? "Rally doesn't have places around here yet. Skip this and the Notion meets at your map pin."
-              : "No place matches that. Skip this and the Notion meets at your map pin."}
+              ? "Rally doesn't have places around here yet. Skip this and the plan says “around here” for now."
+              : "No place matches that. Skip this and the plan says “around here” for now."}
           </p>
         )}
         {matches.map((place) => {

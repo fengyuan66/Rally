@@ -16,7 +16,7 @@ const PENDING_SHOWN = 50;
 /** "sent", or why nothing was. Only "not_allowed" covers blocks and age. */
 export type InviteOutcome = "sent" | "already_in" | "already_invited" | "not_allowed";
 
-const outcomeValidator = v.union(
+export const outcomeValidator = v.union(
   v.literal("sent"),
   v.literal("already_in"),
   v.literal("already_invited"),
@@ -219,6 +219,11 @@ export const mine = query({
             placeAddress: notion.placeAddress ?? null,
             startsAt: notion.startsAt ?? null,
             houseRules: notion.houseRules ?? null,
+            // How many people it needs, and by when. Null when it has no minimum.
+            minimum:
+              notion.minYeses !== undefined && notion.answerBy !== undefined
+                ? { people: notion.minYeses, answerBy: notion.answerBy }
+                : null,
           },
           memberCount: group.length,
           memberNames: people.map((person) => publicProfile(person)?.name ?? "someone"),
