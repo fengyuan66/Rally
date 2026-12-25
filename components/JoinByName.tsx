@@ -27,8 +27,13 @@ export function JoinByName() {
     setJoining(true);
     setError(null);
     try {
-      const notionId = await joinByName({ name: name.trim(), password });
-      router.push(`/notion/${notionId}`);
+      const result = await joinByName({ name: name.trim(), password });
+      if (result.status === "joined") {
+        router.push(`/notion/${result.notionId}`);
+        return;
+      }
+      setError(result.message);
+      setJoining(false);
     } catch (cause) {
       setError(errorText(cause, "Couldn’t join that Notion."));
       setJoining(false);

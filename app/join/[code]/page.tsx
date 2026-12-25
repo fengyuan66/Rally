@@ -54,11 +54,16 @@ export default function JoinByInvite({ params }: { params: Promise<{ code: strin
     setJoining(true);
     setError(null);
     try {
-      const notionId = await joinByInvite({
+      const result = await joinByInvite({
         code,
         password: password || undefined,
       });
-      router.push(`/notion/${notionId}`);
+      if (result.status === "joined") {
+        router.push(`/notion/${result.notionId}`);
+        return;
+      }
+      setError(result.message);
+      setJoining(false);
     } catch (cause) {
       setError(errorText(cause, "Couldn’t join this Notion."));
       setJoining(false);

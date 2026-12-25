@@ -30,6 +30,7 @@ import type * as idCheck from "../idCheck.js";
 import type * as idCheckProvider from "../idCheckProvider.js";
 import type * as identity from "../identity.js";
 import type * as invites from "../invites.js";
+import type * as joinGuesses from "../joinGuesses.js";
 import type * as joinSecret from "../joinSecret.js";
 import type * as letKnow from "../letKnow.js";
 import type * as lobby from "../lobby.js";
@@ -91,6 +92,7 @@ declare const fullApi: ApiFromModules<{
   idCheckProvider: typeof idCheckProvider;
   identity: typeof identity;
   invites: typeof invites;
+  joinGuesses: typeof joinGuesses;
   joinSecret: typeof joinSecret;
   letKnow: typeof letKnow;
   lobby: typeof lobby;
@@ -150,4 +152,6 @@ export declare const internal: FilterApi<
   FunctionReference<any, "internal">
 >;
 
-export declare const components: {};
+export declare const components: {
+  rateLimiter: import("@convex-dev/rate-limiter/_generated/component.js").ComponentApi<"rateLimiter">;
+};

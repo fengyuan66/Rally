@@ -6,6 +6,7 @@ import { haversineMeters, latBand } from "./geo";
 import { publicProfile, requireMember, requireOwner, requireUserId } from "./identity";
 import { ensureCheckIn, markNoShows } from "./checkins";
 import { robotsGuests, sendInvite, withdrawInvites } from "./invites";
+import { tryPassword } from "./joinGuesses";
 import { addMember, assertNotEnded, memberCount } from "./membership";
 import { setMinimum } from "./planMinimum";
 import { isRobotPlace } from "./robotPlaces";
@@ -675,15 +676,29 @@ export const inviteePreview = query({
   },
 });
 
+/**
+ * What came of a try with a password. A wrong one is an answer and not an error,
+ * because an error would also undo the count of wrong tries (convex/joinGuesses.ts).
+ */
+const passwordOutcome = v.union(
+  v.object({ status: v.literal("joined"), notionId: v.id("notions") }),
+  v.object({ status: v.literal("refused"), message: v.string() }),
+);
+
+const passwordFits = (notion: Doc<"notions">, password: string) =>
+  notion.joinPassword !== undefined &&
+  digestsMatch(hashJoinPassword(password, notion.joinPassword.salt), notion.joinPassword.hash);
+
 export const joinByInvite = mutation({
   args: { code: v.string(), password: v.optional(v.string()) },
-  handler: async (ctx, { code, password }) => {
+  returns: passwordOutcome,
+  handler: async (ctx, { code, password }): Promise<Infer<typeof passwordOutcome>> => {
     const userId = await requireUserId(ctx);
     const notion = await ctx.db
       .query("notions")
       .withIndex("by_invite_code", (q) => q.eq("inviteCode", normalizeInviteCode(code)))
       .unique();
-    if (!notion) throw new Error("That invite link is not valid any more");
+    if (!notion) throw new ConvexError("That invite link is not valid any more");
 
     const alreadyIn = await ctx.db
       .query("members")
@@ -693,14 +708,17 @@ export const joinByInvite = mutation({
     // The password is the door, not a lock the room keeps re-checking: a
     // member following their own link back in is not asked again.
     if (!alreadyIn && notion.joinPassword && notion.createdBy !== userId) {
-      const digest = hashJoinPassword(password ?? "", notion.joinPassword.salt);
-      if (!digestsMatch(digest, notion.joinPassword.hash)) {
-        throw new Error("Wrong password for this Notion");
-      }
+      if (!password) return { status: "refused", message: "This Notion has a password. Type it to join." };
+      const joinKey = notion.joinKey ?? normalizeJoinName(notion.title);
+      const wrong = "Wrong password for this Notion";
+      const result = await tryPassword(ctx, { userId, joinKey, wrong }, () =>
+        passwordFits(notion, password) ? notion : null,
+      );
+      if ("refused" in result) return { status: "refused", message: result.refused };
     }
 
     await addMember(ctx, notion, userId);
-    return notion._id;
+    return { status: "joined", notionId: notion._id };
   },
 });
 
@@ -708,26 +726,29 @@ export const joinByInvite = mutation({
  * The board's "join a Notion by its name and password, not by a friend
  * request" (plan.md 3.3). Names are not unique, so every Notion under that
  * name is tried and the password picks one. A caller learns nothing from a
- * failure: an unknown name and a wrong password give the same message.
+ * failure: an unknown name and a wrong password give the same message, and both
+ * count as a wrong try.
  */
 export const joinByName = mutation({
   args: { name: v.string(), password: v.string() },
-  handler: async (ctx, { name, password }) => {
+  returns: passwordOutcome,
+  handler: async (ctx, { name, password }): Promise<Infer<typeof passwordOutcome>> => {
     const userId = await requireUserId(ctx);
+    const joinKey = normalizeJoinName(name);
     const candidates = await ctx.db
       .query("notions")
-      .withIndex("by_join_key", (q) => q.eq("joinKey", normalizeJoinName(name)))
+      .withIndex("by_join_key", (q) => q.eq("joinKey", joinKey))
       .collect();
 
-    for (const notion of candidates) {
-      if (notion.state === "closed" || !notion.joinPassword) continue;
-      const digest = hashJoinPassword(password, notion.joinPassword.salt);
-      if (!digestsMatch(digest, notion.joinPassword.hash)) continue;
-      await addMember(ctx, notion, userId);
-      return notion._id;
-    }
-
-    throw new Error("No open Notion matches that name and password");
+    const wrong = "No open Notion matches that name and password";
+    const result = await tryPassword(
+      ctx,
+      { userId, joinKey, wrong },
+      () => candidates.find((notion) => notion.state !== "closed" && passwordFits(notion, password)) ?? null,
+    );
+    if ("refused" in result) return { status: "refused", message: result.refused };
+    await addMember(ctx, result.opened, userId);
+    return { status: "joined", notionId: result.opened._id };
   },
 });
 
