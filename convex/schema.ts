@@ -2,6 +2,20 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { authTables } from "@convex-dev/auth/server";
 
+/**
+ * What someone outside a Notion may be shown of it: enough to know where the
+ * person is going and when. Used by J5 for copies sent to a friend.
+ */
+export const planBasics = v.object({
+  title: v.string(),
+  placeName: v.string(),
+  placeAddress: v.optional(v.string()),
+  lat: v.number(),
+  lng: v.number(),
+  startsAt: v.optional(v.number()),
+  endsAt: v.optional(v.number()),
+});
+
 export default defineSchema({
   // @convex-dev/auth's own tables (authSessions, authAccounts, …). `users` is
   // spread back out below so the auth identity and the Rally profile are one
@@ -705,6 +719,14 @@ export default defineSchema({
     fromUserId: v.optional(v.id("users")),
     read: v.boolean(),
     createdAt: v.number(),
+    // The phone and browser alert for this notice (convex/push.ts). "off": there
+    // was nowhere to send it. "sent": a push service accepted it for at least one
+    // device, which does not prove that anyone saw it.
+    alertState: v.optional(
+      v.union(v.literal("off"), v.literal("waiting"), v.literal("sent"), v.literal("failed")),
+    ),
+    // Devices still to be reached. Each retry works through what is left.
+    alertTo: v.optional(v.array(v.id("pushSubscriptions"))),
   })
     .index("by_user", ["userId"])
     .index("by_user_and_read", ["userId", "read"]),
@@ -875,6 +897,7 @@ export default defineSchema({
       v.literal("safe"),
       v.literal("cancelled"),
     ),
+    // 0 until it is first armed.
     dueAt: v.number(),
     askUntil: v.optional(v.number()),
     // What the contact is sent if it goes off.
@@ -883,13 +906,15 @@ export default defineSchema({
     message: v.optional(v.string()),
     // Only from a tap by the user, and only when `sendLocation` is on.
     lastLocation: v.optional(v.object({ lat: v.number(), lng: v.number(), at: v.number() })),
-    // The server's own timer, so it goes off even if the phone is dead.
-    scheduledId: v.optional(v.id("_scheduled_functions")),
+    // When the user last sent the contact a test alert.
+    lastTestAt: v.optional(v.number()),
     createdAt: v.number(),
   })
     .index("by_user_and_state", ["userId", "state"])
     .index("by_contact_and_state", ["contactId", "state"])
-    .index("by_state_and_due_at", ["state", "dueAt"]),
+    // For the safety check in convex/crons.ts, which finds any missed timer.
+    .index("by_state_and_due_at", ["state", "dueAt"])
+    .index("by_state_and_ask_until", ["state", "askUntil"]),
 
   // Used by: J5. The log: one row each time a safehand goes off, holding a copy
   // of what was sent, so later edits to the safehand do not change the record.
@@ -901,6 +926,20 @@ export default defineSchema({
     level: v.union(v.literal("alert"), v.literal("distress")),
     message: v.optional(v.string()),
     location: v.optional(v.object({ lat: v.number(), lng: v.number(), at: v.number() })),
+    // The plan as it was at that moment, if it was sent.
+    plan: v.optional(
+      planBasics.extend({
+        stops: v.array(
+          v.object({
+            label: v.string(),
+            timeLabel: v.string(),
+            placeName: v.optional(v.string()),
+          }),
+        ),
+      }),
+    ),
+    // The contact's notice, which knows whether an alert could be delivered.
+    noticeId: v.optional(v.id("notifications")),
     setOffAt: v.number(),
     contactSeenAt: v.optional(v.number()),
     // When the user said they are fine after all.
@@ -909,4 +948,16 @@ export default defineSchema({
     .index("by_safehand", ["safehandId"])
     .index("by_user", ["userId"])
     .index("by_contact", ["contactId"]),
+
+  // Used by: J5. "Let a friend know you're there": one row per message, holding a
+  // copy of the plan's basics. The copy is all the friend can see, so nothing that
+  // later happens in the room reaches them.
+  letKnows: defineTable({
+    notionId: v.id("notions"),
+    fromUserId: v.id("users"),
+    toUserId: v.id("users"),
+    text: v.string(),
+    plan: planBasics,
+    createdAt: v.number(),
+  }).index("by_notion_and_from_user_and_to_user", ["notionId", "fromUserId", "toUserId"]),
 });

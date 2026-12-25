@@ -792,12 +792,14 @@ export const checkReport = internalMutation({
       ...common,
       userId: row.supervisorId,
       text: `⚠️ ${name} hasn’t reported “${what}” on time (“${title}”). Check that they’re OK.`,
+      lockScreen: "A friend you’re following along with hasn’t checked in on time. Open Rally.",
       fromUserId: row.supervisedId,
     });
     await notify(ctx, {
       ...common,
       userId: row.supervisedId,
       text: `Your “${what}” report for “${title}” is late, and ${await nameOf(ctx, row.supervisorId)} has been told. Send it if you’re OK.`,
+      lockScreen: "You’re late to report. If you’re OK, open Rally to say so.",
       fromUserId: row.supervisorId,
     });
     return null;

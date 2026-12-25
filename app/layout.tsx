@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { ConvexClientProvider } from "./ConvexClientProvider";
 import { AuthGate } from "@/components/AuthGate";
+import { SafehandWatch } from "@/components/SafehandWatch";
 import { SupervisionBar } from "@/components/SupervisionBar";
 
 export const metadata: Metadata = {
@@ -15,6 +16,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <ConvexClientProvider>
           <AuthGate>
+            <SafehandWatch />
             {children}
             <SupervisionBar />
           </AuthGate>

@@ -7,6 +7,7 @@ import { withdrawInvitesBetween } from "./invites";
 import { newInviteCode, normalizeInviteCode } from "./joinSecret";
 import { notify, readNoticesBetween } from "./notifications";
 import { leaveIfApart } from "./parties";
+import { contactLost } from "./safehand";
 
 // Friends and blocking. There is no way to search all users, on purpose: you
 // find someone through their personal friend link or code, or because you are in
@@ -213,6 +214,7 @@ export const remove = mutation({
     if (row?.state !== "accepted") return;
     await ctx.db.delete(row._id);
     await leaveIfApart(ctx, userId, friendId);
+    await contactLost(ctx, userId, friendId);
   },
 });
 
@@ -320,6 +322,7 @@ export const block = mutation({
     await leaveIfApart(ctx, userId, blockedId);
     await withdrawInvitesBetween(ctx, userId, blockedId);
     await readNoticesBetween(ctx, userId, blockedId);
+    await contactLost(ctx, userId, blockedId);
 
     const shared: { notionId: Id<"notions">; title: string }[] = [];
     const memberships = ctx.db.query("members").withIndex("by_user", (q) => q.eq("userId", userId));
