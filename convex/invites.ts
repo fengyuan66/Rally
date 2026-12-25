@@ -85,13 +85,22 @@ export async function sendInvite(
   return "sent";
 }
 
-/** Takes back every unanswered invite to a Notion, once it closes or falls through. */
-export async function withdrawInvites(ctx: MutationCtx, notionId: Id<"notions">) {
+/**
+ * Takes back every unanswered invite to a Notion, once it closes or falls through.
+ * With `sentBy`, only the ones sent that way.
+ */
+export async function withdrawInvites(
+  ctx: MutationCtx,
+  notionId: Id<"notions">,
+  sentBy?: Doc<"notionInvites">["sentBy"],
+) {
   const pending = await ctx.db
     .query("notionInvites")
     .withIndex("by_notion_and_state", (q) => q.eq("notionId", notionId).eq("state", "pending"))
     .collect();
-  for (const invite of pending) await ctx.db.patch(invite._id, { state: "withdrawn" });
+  for (const invite of pending) {
+    if (!sentBy || invite.sentBy === sentBy) await ctx.db.patch(invite._id, { state: "withdrawn" });
+  }
 }
 
 /** Takes back unanswered invites between two people, once one blocks the other. */
@@ -162,13 +171,18 @@ export const respond = mutation({
     // Marks the invite accepted too. Throws, leaving it open, if they may not join.
     await addMember(ctx, notion, userId);
     const joiner = await ctx.db.get(userId);
-    await notify(ctx, {
-      userId: invite.fromUserId,
-      kind: "plan",
-      text: `${joiner?.name ?? "Someone"} said yes to “${notion.title}”.`,
-      link: `/notion/${notion._id}`,
-      fromUserId: userId,
-    });
+    // A robot has no inbox. Its plan belongs to whoever said yes first.
+    const tell =
+      invite.sentBy === "robot" ? (await ctx.db.get(notion._id))!.createdBy : invite.fromUserId;
+    if (tell !== userId) {
+      await notify(ctx, {
+        userId: tell,
+        kind: "plan",
+        text: `${joiner?.name ?? "Someone"} said yes to “${notion.title}”.`,
+        link: `/notion/${notion._id}`,
+        fromUserId: userId,
+      });
+    }
     return notion._id;
   },
 });

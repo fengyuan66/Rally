@@ -68,6 +68,7 @@ export default defineSchema({
     .index("email", ["email"])
     .index("phone", ["phone"])
     .index("by_friend_code", ["friendCode"])
+    .index("by_is_robot", ["isRobot"])
     .index("by_demo_key", ["demoKey"]),
 
   // The "real-time market for human availability" from Daydream.md —
@@ -196,6 +197,10 @@ export default defineSchema({
     planState: v.optional(
       v.union(v.literal("gathering"), v.literal("confirmed"), v.literal("fell_through")),
     ),
+    // A lobby robot made this plan and nobody has said yes yet (J6). Until then it
+    // has no members and `createdBy` is the robot's row. The first person to say
+    // yes becomes the owner, and this is cleared (convex/membership.ts).
+    awaitingOwner: v.optional(v.boolean()),
     // The Notion this one was copied from (J7). Never sent to clients.
     copiedFromId: v.optional(v.id("notions")),
 
@@ -786,6 +791,23 @@ export default defineSchema({
     .index("by_party_and_state", ["partyId", "state"])
     .index("by_party_and_user", ["partyId", "userId"])
     .index("by_user_and_state", ["userId", "state"]),
+
+  // Used by: J6, convex/robots.ts. One row per part of a city a robot has looked
+  // at. It stops robots coming back too soon, or for hands they already know.
+  robotAreas: defineTable({
+    area: v.string(),
+    nextLookAt: v.number(),
+    // The hands the AI has already been asked about. Bounded in convex/robots.ts.
+    seen: v.array(v.string()),
+  }).index("by_area", ["area"]),
+
+  // Used by: J6. How many times robots called the AI in each hour, for the limits
+  // on what it can cost.
+  robotCalls: defineTable({
+    // The start of the hour, epoch ms.
+    hour: v.number(),
+    calls: v.number(),
+  }).index("by_hour", ["hour"]),
 
   // -------------------------------------------------------------------------
   // Supervision mode (J4).

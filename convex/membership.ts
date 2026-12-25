@@ -35,6 +35,10 @@ export function assertNotEnded(notion: Doc<"notions">) {
  * put with someone they may not meet (convex/access.ts). Returns the existing
  * membership unchanged on a rejoin, so a second click on an invite link is never
  * an error.
+ *
+ * A lobby robot's plan starts with nobody in it (`awaitingOwner`). Only someone
+ * it invited can be the first in, and they become its owner. Two first yeses at
+ * once are run one after the other by Convex, so only one of them can be first.
  */
 export async function addMember(
   ctx: MutationCtx,
@@ -59,22 +63,35 @@ export async function addMember(
   if (notion.memberCap !== undefined && count >= notion.memberCap) {
     throw new ConvexError("This Notion is full");
   }
+  const invite = await ctx.db
+    .query("notionInvites")
+    .withIndex("by_notion_and_to_user", (q) => q.eq("notionId", notion._id).eq("toUserId", userId))
+    .unique();
+  const isFirstYes = notion.awaitingOwner === true && count === 0;
+  if (isFirstYes && invite?.state !== "pending") {
+    throw new ConvexError("This plan is only open to the people it was made for.");
+  }
 
   const memberId = await ctx.db.insert("members", {
     notionId: notion._id,
     userId,
-    role: "member",
+    role: isFirstYes ? "owner" : "member",
     joinedAt: Date.now(),
   });
+  if (isFirstYes) {
+    await ctx.db.patch(notion._id, { createdBy: userId, awaitingOwner: undefined });
+    await notify(ctx, {
+      userId,
+      kind: "plan",
+      text: `You’re the first in, so “${notion.title}” is yours to run. You can change it or invite more people.`,
+      link: `/notion/${notion._id}`,
+    });
+  }
   // The check-in starts here, at join time, and stays pending until the user
   // opts into a single location read at the place (plan.md section 5).
   await ensureCheckIn(ctx, notion._id, userId);
 
   // Someone invited may come in by another door. That is a yes too.
-  const invite = await ctx.db
-    .query("notionInvites")
-    .withIndex("by_notion_and_to_user", (q) => q.eq("notionId", notion._id).eq("toUserId", userId))
-    .unique();
   if (invite && invite.state !== "accepted") {
     await ctx.db.patch(invite._id, { state: "accepted", respondedAt: Date.now() });
   }
