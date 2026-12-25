@@ -348,7 +348,7 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
     (item) =>
       (!("closedOnly" in item) || isClosed) &&
       (!("ready" in item) || item.ready) &&
-      !(item.id === "review" && fellThrough),
+      !((item.id === "review" || item.id === "afterwards") && fellThrough),
   );
   const slotProps = { notionId, userId: currentUserId, isOwner, closed: isClosed };
   // A closed room opens on the review step; anything else opens on chat. An
