@@ -78,7 +78,12 @@ export function InviteCard({ invite }: { invite: Invite }) {
         </>
       )}
       <p className="text-xs text-neutral-500">
-        👥 {invite.memberNames.length > 0 ? invite.memberNames.join(", ") : `${invite.memberCount} in`}
+        👥{" "}
+        {invite.memberNames.length > 0
+          ? invite.memberNames.join(", ")
+          : invite.memberCount > 0
+            ? `${invite.memberCount} in`
+            : "Nobody yet. Say yes first and you run it."}
       </p>
       {invite.reason && <p className="mt-1 text-sm italic text-neutral-600">“{invite.reason}”</p>}
       {invite.safetyNote && <SafetyNote />}

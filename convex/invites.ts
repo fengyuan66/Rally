@@ -1,5 +1,5 @@
 import { ConvexError, v } from "convex/values";
-import { mutation, MutationCtx, query } from "./_generated/server";
+import { mutation, MutationCtx, query, QueryCtx } from "./_generated/server";
 import { Doc, Id } from "./_generated/dataModel";
 import { hasStrangers, joinRefusal, loadCircle, mayInvite, memberIds } from "./access";
 import { publicProfile, requireMember, requireUserId } from "./identity";
@@ -101,6 +101,15 @@ export async function withdrawInvites(
   for (const invite of pending) {
     if (!sentBy || invite.sentBy === sentBy) await ctx.db.patch(invite._id, { state: "withdrawn" });
   }
+}
+
+/** Everyone in a robot's plan or asked to it, for telling whether they all know each other. */
+export async function robotsGuests(ctx: QueryCtx, notionId: Id<"notions">): Promise<Id<"users">[]> {
+  const asked = await ctx.db
+    .query("notionInvites")
+    .withIndex("by_notion_and_state", (q) => q.eq("notionId", notionId).eq("state", "pending"))
+    .take(100);
+  return [...(await memberIds(ctx, notionId)), ...asked.map((invite) => invite.toUserId)];
 }
 
 /** Takes back unanswered invites between two people, once one blocks the other. */
@@ -214,9 +223,15 @@ export const mine = query({
           reason: invite.reason ?? null,
           sponsored: invite.sponsored,
           from: publicProfile(sender),
-          // A stranger, or a robot on a stranger's behalf, or a robot acting alone.
-          // The note recommends a public place. It never blocks a yes.
-          safetyNote: hasStrangers(circle, [invite.fromUserId]),
+          // A stranger, or a helper on a stranger's behalf, or a robot whose guests
+          // are not all friends of the caller. The note recommends a public place.
+          // It never blocks a yes.
+          safetyNote: hasStrangers(
+            circle,
+            invite.sentBy === "robot"
+              ? await robotsGuests(ctx, invite.notionId)
+              : [invite.fromUserId],
+          ),
           // Why a yes would not work right now, or null.
           refusal: over
             ? "This plan is already over."

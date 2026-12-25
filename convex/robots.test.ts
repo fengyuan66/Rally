@@ -592,6 +592,16 @@ describe("a plan nobody owns yet", () => {
     return (await thePlan(t))._id;
   }
 
+  test("has no safety note when a robot asked only friends", async () => {
+    const t = setup();
+    await town(t);
+    const { ana, ben } = await people(t, "ana", "ben");
+    await befriend(t, ana, ben);
+    const notionId = await madeFor(t, [ana, ben]);
+    expect(await invitesOf(ana)).toMatchObject([{ sentBy: "robot", safetyNote: false }]);
+    expect(await ana.query(api.notions.get, { notionId })).toMatchObject({ hasStrangers: false });
+  });
+
   test("exists only for the people it invited", async () => {
     const t = setup();
     await town(t);

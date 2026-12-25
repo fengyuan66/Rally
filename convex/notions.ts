@@ -5,7 +5,7 @@ import { assertMayJoin, hasStrangers, joinRefusal, loadCircle, mayJoin, memberId
 import { haversineMeters, latBand } from "./geo";
 import { publicProfile, requireMember, requireOwner, requireUserId } from "./identity";
 import { ensureCheckIn, markNoShows } from "./checkins";
-import { sendInvite, withdrawInvites } from "./invites";
+import { robotsGuests, sendInvite, withdrawInvites } from "./invites";
 import { addMember, assertNotEnded, memberCount } from "./membership";
 import { setMinimum } from "./planMinimum";
 import { isRobotPlace } from "./robotPlaces";
@@ -445,9 +445,11 @@ export const get = query({
       // Why the caller may not join (convex/access.ts), or null.
       joinRefusal: refusal,
       // Decides whether to show the safety note before joining. With nobody in it
-      // yet, a robot's plan may still bring strangers.
-      hasStrangers:
-        notion.awaitingOwner === true || hasStrangers(circle, memberRows.map((m) => m.userId)),
+      // yet, a robot's plan may still bring strangers it has asked.
+      hasStrangers: hasStrangers(
+        circle,
+        notion.awaitingOwner ? await robotsGuests(ctx, notionId) : memberRows.map((m) => m.userId),
+      ),
       enterPoint: await resolvePoint(notion.enterPinId),
       exitPoint: await resolvePoint(notion.exitPinId),
     };

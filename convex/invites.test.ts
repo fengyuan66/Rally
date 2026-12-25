@@ -269,7 +269,7 @@ describe("who may be invited", () => {
     await raiseHand(t, ben, { openTo: "friends" });
     expect(await robotInvites(ben)).toBe("sent");
     expect(await ben.query(api.invites.mine, {})).toMatchObject([
-      { sentBy: "robot", sponsored: true, reason: "You both like dumplings", safetyNote: true },
+      { sentBy: "robot", sponsored: true, reason: "You both like dumplings", safetyNote: false },
     ]);
 
     const cat = await person(t, "Cat");
