@@ -112,8 +112,9 @@ export const tryAlert = internalMutation({
     if (!notice || !notice.alertTo?.length) return null;
     const tooLate =
       args.alertForMs !== undefined && Date.now() >= notice.createdAt + args.alertForMs;
-    // Trying again for something already read would only confuse.
-    const seen = args.attempt > 0 && notice.read;
+    // Trying again for something already read would only confuse. Except for a
+    // safehand: an inbox left open on a laptop reads itself, and proves nothing.
+    const seen = args.attempt > 0 && notice.read && notice.kind !== "safehand";
     if (tooLate || seen || args.attempt >= TRY_AGAIN_AFTER_MS.length) {
       await ctx.db.patch(notice._id, {
         alertTo: [],

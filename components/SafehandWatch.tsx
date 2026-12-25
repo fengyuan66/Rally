@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { useConvexConnectionState, useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
@@ -82,13 +83,16 @@ export function SafehandWatch() {
   const { userId } = useCurrentUser();
   useKeepAlertsFresh(userId);
   const attention = useQuery(api.safehand.attention, userId ? {} : "skip");
+  const pathname = usePathname();
   if (!attention) return null;
   const [first] = attention.asking;
+  // The page it leads to says all of it already.
+  const unseen = attention.unseen.filter((row) => pathname !== `/safehand/incident/${row._id}`);
   return (
     <>
-      {attention.unseen.length > 0 && (
+      {unseen.length > 0 && (
         <div role="alert" className="fixed inset-x-0 top-0 z-[90] space-y-px shadow-xl">
-          {attention.unseen.map((incident) => (
+          {unseen.map((incident) => (
             <Link
               key={incident._id}
               href={`/safehand/incident/${incident._id}`}

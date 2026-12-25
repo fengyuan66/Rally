@@ -590,6 +590,9 @@ async function resolve(ctx: MutationCtx, incident: Incident) {
   await ctx.db.patch(incident._id, { resolvedAt: Date.now() });
   const row = await ctx.db.get(incident.safehandId);
   if (row?.state === "set_off") await finish(ctx, row, "safe");
+  // Stop retrying the alarm, so that it cannot arrive after the good news.
+  const alarm = incident.noticeId && (await ctx.db.get(incident.noticeId));
+  if (alarm) await ctx.db.patch(alarm._id, { alertTo: [] });
   const name = await nameOf(ctx, incident.userId);
   await notify(ctx, {
     userId: incident.contactId,

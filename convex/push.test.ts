@@ -254,6 +254,29 @@ describe("alerts and safehand", () => {
     expect((await ana.query(api.safehand.incident, { incidentId }))?.alert).toBe("sent");
   });
 
+  test("the alarm keeps trying even if an open inbox reads it, until they say they are fine", async () => {
+    const { t, ana, ben, safehandId } = await withSafehand("distress");
+    sendNotification.mockImplementation(async ({ endpoint }) => {
+      if (endpoint.endsWith("ben")) throw new FakePushError(500);
+      return { statusCode: 201 };
+    });
+    await pass(t, 10 * MINUTE + 1000);
+    await settle(t);
+    await pass(t, 5 * MINUTE + 1000);
+    await settle(t);
+    expect(bodies("ben")).toHaveLength(1);
+    await ben.mutation(api.notifications.markAllRead, {});
+    await pass(t, 21_000);
+    await settle(t);
+    expect(bodies("ben")).toHaveLength(2);
+
+    await ana.mutation(api.safehand.imSafe, { safehandId });
+    await settle(t);
+    sendNotification.mockClear();
+    for (let i = 0; i < 40; i++) await pass(t, MINUTE);
+    expect(new Set(bodies("ben"))).toEqual(new Set(["Ana says they’re fine."]));
+  });
+
   test("if the contact loses their last alerts while it is on, the person is told", async () => {
     const { t, ana, ben } = await withSafehand("distress");
     await ben.mutation(api.push.unsubscribe, { endpoint: device("ben").endpoint });
