@@ -23,6 +23,7 @@ function lobbyRobot({ hands, places }) {
     for (const other of [...left]) {
       if (other.mood !== group[0].mood) continue;
       if (!group.every((hand) => hand.goesWith.includes(other.id))) continue;
+      if (!group[0].times.some((t) => [...group, other].every((hand) => hand.times.includes(t)))) continue;
       group.push(other);
       left.splice(left.indexOf(other), 1);
     }
