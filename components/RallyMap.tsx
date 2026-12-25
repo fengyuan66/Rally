@@ -1424,11 +1424,15 @@ export default function RallyMap({
         source: STATUSES_SOURCE_ID,
         filter: ["!", ["has", "point_count"]],
         paint: {
-          "circle-color": "#6b7280",
-          "circle-opacity": 0.85,
-          "circle-radius": 6,
-          "circle-stroke-width": 2,
-          "circle-stroke-color": "#ffffff",
+          "circle-color": "#2563eb",
+          "circle-opacity": 0.16,
+          // The server only gives the middle of an area (convex/geo.ts), so draw
+          // the area, about 300 m around, and not a dot that looks like an exact
+          // spot. The radius doubles with each zoom level, like the map does.
+          "circle-radius": ["interpolate", ["exponential", 2], ["zoom"], 10, 6, 20, 6144],
+          "circle-stroke-width": 1.5,
+          "circle-stroke-color": "#2563eb",
+          "circle-stroke-opacity": 0.45,
         },
       });
 
@@ -1448,8 +1452,6 @@ export default function RallyMap({
       });
       map.on("mouseenter", CLUSTERS_LAYER_ID, () => (map.getCanvas().style.cursor = "pointer"));
       map.on("mouseleave", CLUSTERS_LAYER_ID, () => (map.getCanvas().style.cursor = ""));
-      map.on("mouseenter", UNCLUSTERED_LAYER_ID, () => (map.getCanvas().style.cursor = "pointer"));
-      map.on("mouseleave", UNCLUSTERED_LAYER_ID, () => (map.getCanvas().style.cursor = ""));
 
       // Radius-selector circle.
       map.addSource(RADIUS_SOURCE_ID, { type: "geojson", data: { type: "FeatureCollection", features: [] } });

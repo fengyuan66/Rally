@@ -3,10 +3,10 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api } from "@/convex/_generated/api";
 import { useCurrentUser } from "@/lib/currentUser";
-import { DownForSomething } from "@/components/DownForSomething";
 import { DiscoverPanel } from "@/components/DiscoverPanel";
 import { FriendsPanel } from "@/components/FriendsPanel";
 import { InboxPanel } from "@/components/InboxPanel";
@@ -28,6 +28,7 @@ import {
 } from "@/lib/searchRadius";
 import { haversineMeters } from "@/convex/geo";
 import { errorText } from "@/lib/errorText";
+import { saveLobbyLocation } from "@/lib/lobbyLocation";
 
 // MapLibre touches `window` at import time, so it can't run on the server.
 const RallyMap = dynamic(() => import("@/components/RallyMap"), { ssr: false });
@@ -51,7 +52,7 @@ export default function Home() {
     lng: number;
   } | null>(null);
   const [searchRadiusMeters, setSearchRadiusMeters] = useState(DEFAULT_SEARCH_RADIUS_METERS);
-  const [mode, setMode] = useState<"down" | "discover" | "mine" | "create">("down");
+  const [mode, setMode] = useState<"discover" | "mine" | "create" | null>(null);
   const [cornerPanel, setCornerPanel] = useState<(typeof CORNER_PANELS)[number]["id"] | null>(null);
   const OpenPanel = CORNER_PANELS.find((panel) => panel.id === cornerPanel)?.Panel;
   const [showPlaces, setShowPlaces] = useState(true);
@@ -68,6 +69,11 @@ export default function Home() {
   const getWalkingRoute = useAction(api.walking.route);
   const [walkingRoute, setWalkingRoute] = useState<WalkingRoute | null>(null);
   const [walkingRouteError, setWalkingRouteError] = useState<string | null>(null);
+
+  // The Lobby opens where this map is, blue pin and radius included.
+  useEffect(() => {
+    if (location) saveLobbyLocation({ ...location, radiusMeters: searchRadiusMeters });
+  }, [location, searchRadiusMeters]);
 
   const nearby = useQuery(
     api.statuses.nearby,
@@ -223,6 +229,11 @@ export default function Home() {
     setFitBounds(coords);
   }, [selectedNotionId, selectedNotion, selectedPreview]);
 
+  /** Tapping the open tab again puts it away, so the map stays in view. */
+  function toggleMode(next: NonNullable<typeof mode>) {
+    setMode((open) => (open === next ? null : next));
+  }
+
   async function handleJoinSelectedNotion() {
     if (!selectedNotionId || !userId) return;
     setJoiningSelectedNotion(true);
@@ -352,7 +363,7 @@ export default function Home() {
         )}
       </div>
       <div className="pointer-events-none absolute inset-0 z-10 flex items-end justify-center p-4 sm:items-center sm:justify-end sm:p-6">
-        <div className="pointer-events-auto flex max-h-[calc(100dvh-2rem)] w-80 flex-col items-center gap-2 overflow-y-auto overscroll-contain pb-1 pr-1 sm:max-h-[calc(100dvh-3rem)] sm:items-end">
+        <div className="pointer-events-auto flex max-h-[calc(100dvh-2rem)] w-[20.5rem] flex-col items-center gap-2 overflow-y-auto overscroll-contain p-1 sm:max-h-[calc(100dvh-3rem)] sm:items-end">
           {selectedNotion && (
             <div className="relative">
               <button
@@ -385,17 +396,24 @@ export default function Home() {
             </div>
           )}
           {userId && (
-            <div className="flex w-80 overflow-hidden rounded-full border border-neutral-200 bg-white shadow-xl">
+            <Link
+              href="/lobby"
+              className="block w-80 rounded-2xl bg-blue-600 px-4 py-3 text-center text-white shadow-xl hover:bg-blue-700"
+            >
+              <span className="block text-lg font-bold">✋ Find Your People</span>
+              <span className="block text-sm text-blue-100">
+                {statusPins.length === 0
+                  ? "Step into the Lobby"
+                  : statusPins.length === 1
+                    ? "1 person in the Lobby has a hand up"
+                    : `${statusPins.length} people in the Lobby have a hand up`}
+              </span>
+            </Link>
+          )}
+          {userId && (
+            <div className="flex w-80 shrink-0 overflow-hidden rounded-full border border-neutral-200 bg-white shadow-xl">
               <button
-                onClick={() => setMode("down")}
-                className={`flex-1 py-1.5 text-sm font-semibold ${
-                  mode === "down" ? "bg-blue-600 text-white" : "text-neutral-600"
-                }`}
-              >
-                Down for something
-              </button>
-              <button
-                onClick={() => setMode("discover")}
+                onClick={() => toggleMode("discover")}
                 className={`flex-1 py-1.5 text-sm font-semibold ${
                   mode === "discover" ? "bg-blue-600 text-white" : "text-neutral-600"
                 }`}
@@ -403,15 +421,15 @@ export default function Home() {
                 Discover
               </button>
               <button
-                onClick={() => setMode("mine")}
-                className={`flex-1 py-1.5 text-xs font-semibold ${
+                onClick={() => toggleMode("mine")}
+                className={`flex-1 py-1.5 text-sm font-semibold ${
                   mode === "mine" ? "bg-blue-600 text-white" : "text-neutral-600"
                 }`}
               >
                 My Notions
               </button>
               <button
-                onClick={() => setMode("create")}
+                onClick={() => toggleMode("create")}
                 className={`flex-1 py-1.5 text-sm font-semibold ${
                   mode === "create" ? "bg-violet-600 text-white" : "text-neutral-600"
                 }`}
@@ -419,9 +437,6 @@ export default function Home() {
                 Create
               </button>
             </div>
-          )}
-          {userId && mode === "down" && (
-            <DownForSomething location={location} radiusMeters={searchRadiusMeters} />
           )}
           {userId && mode === "discover" && (
             <div className="flex w-80 flex-col gap-2">

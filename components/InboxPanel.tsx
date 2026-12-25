@@ -5,6 +5,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@/convex/_generated/api";
+import { clockTime } from "@/components/MinimumNote";
 import { SafetyNote } from "@/components/SafetyNote";
 import { errorText } from "@/lib/errorText";
 import { moodById } from "@/lib/moods";
@@ -18,7 +19,8 @@ function whoInvited(invite: Invite): string {
   return `${name} invites you`;
 }
 
-function InviteCard({ invite }: { invite: Invite }) {
+/** One invite, with its answer buttons. The Lobby shows these too. */
+export function InviteCard({ invite }: { invite: Invite }) {
   const router = useRouter();
   const respond = useMutation(api.invites.respond);
   const [answering, setAnswering] = useState(false);
@@ -62,6 +64,12 @@ function InviteCard({ invite }: { invite: Invite }) {
               🕒 {new Date(notion.startsAt).toLocaleString()}
             </p>
           )}
+          {notion.minimum && (
+            <p className="text-xs text-neutral-500">
+              ⏳ Only happens if {notion.minimum.people} people are in by{" "}
+              {clockTime(notion.minimum.answerBy)}
+            </p>
+          )}
           {notion.houseRules && (
             <p className="text-xs text-neutral-500">📋 {notion.houseRules}</p>
           )}
@@ -77,7 +85,8 @@ function InviteCard({ invite }: { invite: Invite }) {
           {error ?? invite.refusal}
         </p>
       )}
-      <div className="mt-2 flex gap-2">
+      {/* Wraps, so there is room for a third answer: "Copy it" (J7). */}
+      <div className="mt-2 flex flex-wrap gap-2">
         <button
           onClick={() => answer(true)}
           disabled={answering || invite.refusal !== null}

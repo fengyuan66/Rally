@@ -1,5 +1,5 @@
 import { internalMutation, mutation, query, MutationCtx } from "./_generated/server";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { Doc, Id } from "./_generated/dataModel";
 import { assertMayJoin, hasStrangers, joinRefusal, loadCircle, mayJoin, memberIds } from "./access";
 import { haversineMeters, latBand } from "./geo";
@@ -7,6 +7,7 @@ import { publicProfile, requireMember, requireOwner, requireUserId } from "./ide
 import { ensureCheckIn, markNoShows } from "./checkins";
 import { sendInvite, withdrawInvites } from "./invites";
 import { addMember, assertNotEnded, memberCount } from "./membership";
+import { setMinimum } from "./planMinimum";
 import {
   digestsMatch,
   hashJoinPassword,
@@ -48,6 +49,10 @@ export const notionContentFields = {
   placeAddress: v.optional(v.string()),
   // Plaintext, exactly once, on its way to convex/joinSecret.ts. Never stored.
   joinPassword: v.optional(v.string()),
+  // Both or neither: too few yeses by then and the plan is off. The number
+  // includes the owner. See convex/planMinimum.ts.
+  minYeses: v.optional(v.number()),
+  answerBy: v.optional(v.number()),
 };
 
 // The creator is never a client argument: `create` takes it from ctx.auth and
@@ -138,6 +143,8 @@ async function insertNotion(
     placeId?: Id<"places">;
     placeAddress?: string;
     joinPassword?: string;
+    minYeses?: number;
+    answerBy?: number;
     sponsor?: {
       businessName: string;
       provider: string;
@@ -222,6 +229,13 @@ async function insertNotion(
     joinedAt: Date.now(),
   });
   await ensureCheckIn(ctx, notionId, args.createdBy);
+
+  if ((args.minYeses === undefined) !== (args.answerBy === undefined)) {
+    throw new ConvexError("A minimum number of people needs a time to answer by.");
+  }
+  if (args.minYeses !== undefined && args.answerBy !== undefined) {
+    await setMinimum(ctx, notionId, { minYeses: args.minYeses, answerBy: args.answerBy });
+  }
 
   // Being invited is not being in: only a yes makes a member. Anyone who may not
   // be invited is skipped. A screen that needs to say so calls `invites.send`.
@@ -737,6 +751,9 @@ export const updateLobby = mutation({
         if (cap < count) {
           throw new Error(`${count} people are already in. The cap cannot go below that.`);
         }
+        if (notion.planState === "gathering" && cap < (notion.minYeses ?? 0)) {
+          throw new ConvexError(`This plan needs ${notion.minYeses} people. The cap can’t go below that.`);
+        }
         patch.memberCap = cap;
       }
     }
@@ -857,6 +874,8 @@ export const close = mutation({
   args: { notionId: v.id("notions") },
   handler: async (ctx, { notionId }) => {
     await requireOwner(ctx, notionId);
+    // Already closed, perhaps because it fell through: nobody is a no-show then.
+    if ((await ctx.db.get(notionId))?.state === "closed") return;
     await ctx.db.patch(notionId, { state: "closed" });
     // Closing the Notion is what settles the no-show question, so a member who
     // arrived late still counts as arrived.

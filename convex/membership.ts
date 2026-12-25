@@ -3,6 +3,8 @@ import { MutationCtx, QueryCtx } from "./_generated/server";
 import { Doc, Id } from "./_generated/dataModel";
 import { assertMayJoin } from "./access";
 import { ensureCheckIn } from "./checkins";
+import { lowerForPlan } from "./hands";
+import { notify } from "./notifications";
 
 // How a person gets into a Notion. Apart from the owner at creation, every new
 // `members` row is written by `addMember`, whichever door it came through.
@@ -53,9 +55,9 @@ export async function addMember(
   if (notion.state === "closed") throw new ConvexError("This Notion is closed");
   assertNotEnded(notion);
   await assertMayJoin(ctx, userId, notion._id);
-  if (notion.memberCap !== undefined) {
-    const count = await memberCount(ctx, notion._id);
-    if (count >= notion.memberCap) throw new ConvexError("This Notion is full");
+  const count = await memberCount(ctx, notion._id);
+  if (notion.memberCap !== undefined && count >= notion.memberCap) {
+    throw new ConvexError("This Notion is full");
   }
 
   const memberId = await ctx.db.insert("members", {
@@ -76,5 +78,38 @@ export async function addMember(
   if (invite && invite.state !== "accepted") {
     await ctx.db.patch(invite._id, { state: "accepted", respondedAt: Date.now() });
   }
+
+  // They have a plan now, so their hand comes down. Whoever made the plan keeps
+  // theirs up until the first person says yes: until then they are still waiting.
+  await lowerForPlan(ctx, userId, notion._id);
+  if (count === 1) await lowerForPlan(ctx, notion.createdBy, notion._id);
+  await confirmIfEnough(ctx, notion._id);
   return memberId;
+}
+
+/**
+ * Confirms a plan once it has its minimum number of yeses, and tells everyone in
+ * it. Returns whether it has them. See convex/planMinimum.ts.
+ */
+export async function confirmIfEnough(
+  ctx: MutationCtx,
+  notionId: Id<"notions">,
+): Promise<boolean> {
+  const notion = await ctx.db.get(notionId);
+  if (notion?.planState !== "gathering" || notion.minYeses === undefined) return false;
+  const members = await ctx.db
+    .query("members")
+    .withIndex("by_notion", (q) => q.eq("notionId", notionId))
+    .collect();
+  if (members.length < notion.minYeses) return false;
+  await ctx.db.patch(notionId, { planState: "confirmed" });
+  for (const { userId } of members) {
+    await notify(ctx, {
+      userId,
+      kind: "plan",
+      text: `“${notion.title}” is on: ${members.length} people are in.`,
+      link: `/notion/${notionId}`,
+    });
+  }
+  return true;
 }

@@ -1,0 +1,179 @@
+/* The Lobby's room: a wall with a window, a door for people only looking, and a
+   floor to stand on. Day and night follow the clock of whoever is looking. */
+
+.room {
+  --wall: #cfe3f5;
+  --wall-edge: #b4cfe8;
+  --floor: #e9c9a0;
+  --floor-line: #d9b487;
+  --sky-top: #7cc0f4;
+  --sky-low: #dff1ff;
+  --orb: #ffd95a;
+  --hills: #6fae7c;
+  --ink: #17324d;
+  --glow: transparent;
+  --bulb: #ffffff;
+  background:
+    repeating-linear-gradient(90deg, transparent 0 78px, var(--floor-line) 78px 80px),
+    var(--floor);
+}
+
+.night {
+  --wall: #2a2f63;
+  --wall-edge: #1d2150;
+  --floor: #7a4f3a;
+  --floor-line: #68422f;
+  --sky-top: #0c1030;
+  --sky-low: #3c3f86;
+  --orb: #fdf3c7;
+  --hills: #171b40;
+  --ink: #ffffff;
+  --glow: rgb(255 208 120 / 0.28);
+  --bulb: #ffd37a;
+}
+
+.wall {
+  position: relative;
+  height: 9.5rem;
+  overflow: hidden;
+  background: var(--wall);
+  border-bottom: 10px solid var(--wall-edge);
+}
+
+.window {
+  position: absolute;
+  top: 2.6rem;
+  right: 1.25rem;
+  width: min(100% - 17rem, 20rem);
+  height: 5rem;
+  overflow: hidden;
+  border: 5px solid #fff;
+  border-radius: 0.75rem;
+  background: linear-gradient(var(--sky-top), var(--sky-low));
+}
+
+.orb {
+  position: absolute;
+  top: 0.7rem;
+  right: 1.4rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 999px;
+  background: var(--orb);
+}
+
+.hills {
+  position: absolute;
+  inset: auto -10% -2.6rem;
+  height: 4.4rem;
+  border-radius: 50% 40% 0 0;
+  background: var(--hills);
+}
+
+.bulbs {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  justify-content: space-around;
+}
+
+.bulb {
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-top: 0.35rem;
+  border-radius: 999px;
+  background: var(--bulb);
+  box-shadow: 0 0 1.1rem 0.45rem var(--glow);
+}
+.bulb:nth-child(even) {
+  margin-top: 0.85rem;
+}
+
+.door {
+  position: absolute;
+  bottom: 0;
+  left: 1.25rem;
+  display: flex;
+  width: 6.25rem;
+  height: 6.4rem;
+  align-items: flex-end;
+  justify-content: center;
+  border: 5px solid #fff;
+  border-bottom: 0;
+  border-radius: 0.75rem 0.75rem 0 0;
+  background: #101534;
+  overflow: hidden;
+}
+
+.shadowPerson {
+  width: 1.5rem;
+  height: 3rem;
+  margin: 0 -0.2rem;
+  border-radius: 999px 999px 0 0;
+  background: #59609b;
+  animation: bob 3.4s ease-in-out infinite;
+}
+
+/* People stand where they like, not in a grid. */
+.spot {
+  transform: translateY(var(--drift, 0));
+}
+
+.arrive {
+  animation: arrive 0.7s cubic-bezier(0.2, 0.9, 0.3, 1) backwards;
+}
+
+.rug {
+  position: absolute;
+  inset: auto 4% -0.35rem;
+  height: 2.4rem;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.28);
+}
+
+.sway {
+  transform-origin: 50% 100%;
+  animation: bob 3.2s ease-in-out infinite;
+}
+
+.wave {
+  transform-origin: 60px 64px;
+  animation: wave 1.9s ease-in-out infinite;
+}
+
+.ghost {
+  opacity: 0.35;
+  filter: grayscale(1);
+}
+
+@keyframes bob {
+  50% {
+    transform: translateY(-3px) scaleY(1.015);
+  }
+}
+
+@keyframes wave {
+  0%,
+  100% {
+    transform: rotate(-5deg);
+  }
+  50% {
+    transform: rotate(10deg);
+  }
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translate(-3rem, -1.5rem) scale(0.7);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shadowPerson,
+  .arrive,
+  .sway,
+  .wave {
+    animation: none;
+  }
+}
