@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
@@ -14,12 +14,17 @@ const SEND_EVERY_MS = 30_000;
  * On every page (app/layout.tsx), for two reasons: someone being supervised must
  * always see that they are, and their location has to keep going out whichever
  * part of Rally they look at. Shows nothing to everyone else.
+ *
+ * It is a strip above the page, not a badge on top of it, because every corner of
+ * some page has a button in it. `--top-strip` is how tall it is: full-height pages
+ * are that much shorter (tailwind.config.ts).
  */
 export function SupervisionBar() {
   const followedBy = useQuery(api.supervision.followedBy);
   const record = useMutation(api.supervision.recordLocation);
   const pathname = usePathname();
   const [problem, setProblem] = useState(false);
+  const strip = useRef<HTMLDivElement>(null);
 
   const sharing = JSON.stringify(
     (followedBy ?? []).filter((s) => s.shareLocation).map((s) => ({ id: s._id, startsAt: s.startsAt })),
@@ -62,27 +67,43 @@ export function SupervisionBar() {
     };
   }, [sharing, record]);
 
-  if (!followedBy || followedBy.length === 0) return null;
+  const shown = (followedBy ?? []).filter(
+    // That page says all of this itself, except that sending is not working.
+    (s) => pathname !== `/supervision/${s._id}` || (s.shareLocation && problem),
+  );
+  const isShown = shown.length > 0;
+  useEffect(() => {
+    const element = strip.current;
+    if (!isShown || !element) return;
+    const root = document.documentElement.style;
+    const observer = new ResizeObserver(() =>
+      root.setProperty("--top-strip", `${element.offsetHeight}px`),
+    );
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      root.removeProperty("--top-strip");
+    };
+  }, [isShown]);
+
+  if (!isShown) return null;
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-3 z-50 flex flex-col items-start gap-1.5 px-3">
-      {followedBy.map((s) => {
-        const href = `/supervision/${s._id}`;
+    <div ref={strip} className="sticky top-0 z-40">
+      {shown.map((s) => {
         const cannotSend = s.shareLocation && problem;
-        // That page says all of this itself, except that sending is not working.
-        if (pathname === href && !cannotSend) return null;
         const alarming = s.late || cannotSend;
         return (
           <Link
             key={s._id}
-            href={href}
-            className={`pointer-events-auto max-w-full truncate rounded-full px-4 py-2 text-xs font-semibold text-white shadow-lg ${
+            href={`/supervision/${s._id}`}
+            className={`block truncate px-4 py-1.5 text-center text-xs font-semibold text-white ${
               alarming ? "bg-red-600" : "bg-neutral-900"
             }`}
           >
-            {cannotSend
-              ? "Your browser won’t give Rally your location"
-              : s.late
-                ? `You’re late to report. Tell ${s.name} you’re OK`
+            {s.late
+              ? `You’re late to report. Tell ${s.name} you’re OK`
+              : cannotSend
+                ? "Your browser won’t give Rally your location"
                 : s.active
                   ? `👁 ${s.name} is following you${s.shareLocation ? " · 📍 location on" : ""}`
                   : `🏠 Home yet? Tell ${s.name} you’re safe`}

@@ -17,8 +17,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <ConvexClientProvider>
           <AuthGate>
             <SafehandWatch />
-            {children}
             <SupervisionBar />
+            {children}
           </AuthGate>
         </ConvexClientProvider>
       </body>
