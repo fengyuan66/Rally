@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { use, useEffect, useState } from "react";
+import { use, useCallback, useEffect, useMemo, useState } from "react";
 import { useAction, useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
 import { api } from "@/convex/_generated/api";
@@ -19,11 +19,18 @@ import { CheckInPanel } from "@/components/CheckInPanel";
 import { InvitePanel } from "@/components/InvitePanel";
 import { ConnectionsPanel } from "@/components/ConnectionsPanel";
 import { LeaveNotion } from "@/components/LeaveNotion";
+import { SupervisionPanel, READY as SUPERVISION_READY } from "@/components/SupervisionPanel";
+import { SafehandPanel, READY as SAFEHAND_READY } from "@/components/SafehandPanel";
+import { LetFriendKnow, READY as LET_FRIEND_KNOW_READY } from "@/components/LetFriendKnow";
+import { HelperPanel, READY as HELPER_READY } from "@/components/HelperPanel";
+import { AfterwardsPanel, READY as AFTERWARDS_READY } from "@/components/AfterwardsPanel";
 import { MapToolbar, type MapTool, type PinKind } from "@/components/MapToolbar";
-import type { DrawTool, MapPin, MapRoute, NotionPin, RouteDraft, StatusPin, WalkingRoute } from "@/components/RallyMap";
+import type { DrawTool, MapFocus, MapPin, MapRoute, NotionPin, RouteDraft, StatusPin, TripStop, WalkingRoute } from "@/components/RallyMap";
 
 const RallyMap = dynamic(() => import("@/components/RallyMap"), { ssr: false });
 
+// `ready: false` hides a tab completely. Each slot's own component file decides
+// (its READY flag), so turning a feature on never means editing this page.
 const TABS = [
   { id: "chat", label: "💬 Chat" },
   { id: "invite", label: "🔗 Invite" },
@@ -34,11 +41,18 @@ const TABS = [
   { id: "split", label: "💸 Split" },
   { id: "gear", label: "🎒 Gear" },
   { id: "trip", label: "🗺️ Trip" },
+  { id: "helper", label: "🤖 Helper", ready: HELPER_READY },
+  {
+    id: "safety",
+    label: "🛟 Safety",
+    ready: LET_FRIEND_KNOW_READY || SUPERVISION_READY || SAFEHAND_READY,
+  },
   // Reviews only exist after the activity, so this tab is filtered out of the
   // bar until the Notion closes (plan.md section 3.5).
   { id: "review", label: "⭐ Review", closedOnly: true },
   // Opt-in contact sharing is an after-the-activity step too (plan.md 3.6).
   { id: "contacts", label: "📇 Contacts", closedOnly: true },
+  { id: "afterwards", label: "👋 Afterwards", closedOnly: true, ready: AFTERWARDS_READY },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
@@ -98,6 +112,26 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
   const updateLocation = useMutation(api.notions.updateLocation);
   const setEnterPoint = useMutation(api.notions.setEnterPoint);
   const setExitPoint = useMutation(api.notions.setExitPoint);
+  // Located trip steps, already in itinerary order from the server. Memoized so
+  // the map only redraws the path when the itinerary really changes.
+  const tripItems = useQuery(api.tripPlanner.list, isMember ? { notionId } : "skip");
+  const tripStops = useMemo<TripStop[]>(
+    () =>
+      (tripItems ?? []).flatMap((item) =>
+        item.lat === undefined || item.lng === undefined
+          ? []
+          : [{ id: item._id, lat: item.lat, lng: item.lng, name: item.label }],
+      ),
+    [tripItems],
+  );
+  // "View on map" from the Trip and Vote tabs. A new object each time, so
+  // asking for the same place twice still moves the map back to it.
+  const [mapFocus, setMapFocus] = useState<MapFocus | null>(null);
+  const viewOnMap = useCallback((spot: MapFocus) => {
+    setMapFocus({ ...spot });
+    // On a phone the panel covers most of the map, so get it out of the way.
+    if (window.innerWidth < 640) setSidebarOpen(false);
+  }, []);
   const [snapping, setSnapping] = useState(false);
   // Surfaced in MapToolbar when the road-snapping/auto-route call to ORS
   // fails (e.g. rate-limited) — the route is still saved as a straight line
@@ -298,7 +332,10 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
   const toolsLocation = location ?? { lat: notion.lat, lng: notion.lng };
   const isOwner = notion.createdBy === currentUserId;
   const isClosed = notion.state === "closed";
-  const visibleTabs = TABS.filter((item) => !("closedOnly" in item) || isClosed);
+  const visibleTabs = TABS.filter(
+    (item) => (!("closedOnly" in item) || isClosed) && (!("ready" in item) || item.ready),
+  );
+  const slotProps = { notionId, userId: currentUserId, isOwner, closed: isClosed };
   // A closed room opens on the review step; anything else opens on chat. An
   // explicit pick wins, unless that tab has since disappeared.
   const fallbackTab: TabId = isClosed ? "review" : "chat";
@@ -408,6 +445,8 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
           pickingPin={mapTool === "addPin"}
           onMapClick={handleMapClick}
           mapRoutes={mapRoutes}
+          tripStops={tripStops}
+          focus={mapFocus}
           activeTool={drawTool}
           onSaveRoute={handleSaveRoute}
           onRequestSnap={handleRequestSnap}
@@ -521,13 +560,22 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
               {activeTab === "invite" && <InvitePanel notionId={notionId} isOwner={isOwner} />}
               {activeTab === "connect" && <ConnectionsPanel notionId={notionId} isOwner={isOwner} />}
               {activeTab === "checkin" && <CheckInPanel notionId={notionId} userId={currentUserId} closed={isClosed} />}
-              {activeTab === "vote" && <VotingPanel notionId={notionId} location={toolsLocation} />}
+              {activeTab === "vote" && <VotingPanel notionId={notionId} location={toolsLocation} onViewOnMap={viewOnMap} />}
               {activeTab === "schedule" && <SchedulingPanel notionId={notionId} userId={currentUserId} />}
               {activeTab === "split" && <BillSplitPanel notionId={notionId} />}
               {activeTab === "gear" && <EquipmentList notionId={notionId} userId={currentUserId} />}
-              {activeTab === "trip" && <TripPlanner notionId={notionId} location={toolsLocation} />}
+              {activeTab === "trip" && <TripPlanner notionId={notionId} location={toolsLocation} onViewOnMap={viewOnMap} />}
+              {activeTab === "helper" && <HelperPanel {...slotProps} location={toolsLocation} />}
+              {activeTab === "safety" && (
+                <div className="space-y-3">
+                  {LET_FRIEND_KNOW_READY && <LetFriendKnow {...slotProps} />}
+                  {SUPERVISION_READY && <SupervisionPanel {...slotProps} />}
+                  {SAFEHAND_READY && <SafehandPanel {...slotProps} />}
+                </div>
+              )}
               {activeTab === "review" && <ReviewPanel notionId={notionId} />}
               {activeTab === "contacts" && <ContactSharePanel notionId={notionId} />}
+              {activeTab === "afterwards" && <AfterwardsPanel {...slotProps} />}
             </div>
           )}
 

@@ -114,6 +114,21 @@ export interface RouteDraft {
   coordinates: { lat: number; lng: number }[];
 }
 
+/** One located step of the trip planner, in itinerary order (collabmap.md CM4). */
+export interface TripStop {
+  id: string;
+  lat: number;
+  lng: number;
+  name: string;
+}
+
+/** A spot someone asked to see, from "View on map" in the Trip or Vote tab. */
+export interface MapFocus {
+  lat: number;
+  lng: number;
+  name: string;
+}
+
 const NOTION_COLOR: Record<NotionPin["type"], string> = {
   public: "#16a34a",
   private: "#7c3aed",
@@ -166,6 +181,12 @@ const MAP_ROUTES_SOLID_LAYER_ID = "map-routes-solid";
 // "walking trail" without being mistaken for water.
 const MAP_ROUTES_COLOR = "#1d4ed8";
 const MAP_ROUTES_OUTLINE_COLOR = "#ffffff";
+// The itinerary path (CM4): straight thin pink dashes between numbered stops.
+// It shows the order of the stops, not a way to walk, so it must not look like
+// the thick blue routes people draw or the green line that leads to the group.
+const TRIP_PATH_SOURCE_ID = "trip-path";
+const TRIP_PATH_LAYER_ID = "trip-path-line";
+const TRIP_PATH_COLOR = "#be185d";
 // The in-progress stroke/vertex list while a tool is active, cleared on
 // finalize or cancel.
 const DRAW_PREVIEW_SOURCE_ID = "route-draw-preview";
@@ -251,6 +272,83 @@ function mapRoutesGeoJson(routes: MapRoute[]) {
       },
     })),
   };
+}
+
+/**
+ * Draws the itinerary path, adding its source and layer if the current style
+ * lacks them. Loading a style (the first or a later one) drops everything drawn
+ * on the last, so the map's style events call this again; until the first style
+ * is ready there is nothing to draw on and this does nothing.
+ */
+function drawTripPath(map: maplibregl.Map, stops: TripStop[]) {
+  if (!map.style) return;
+  const data = {
+    type: "FeatureCollection" as const,
+    features:
+      stops.length < 2
+        ? []
+        : [
+            {
+              type: "Feature" as const,
+              properties: {},
+              geometry: { type: "LineString" as const, coordinates: stops.map((s) => [s.lng, s.lat]) },
+            },
+          ],
+  };
+  const source = map.getSource(TRIP_PATH_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+  if (source) {
+    source.setData(data);
+    return;
+  }
+  // Undefined until the style has loaded (whatever its type says).
+  if (!map.getStyle()) return;
+  map.addSource(TRIP_PATH_SOURCE_ID, { type: "geojson", data });
+  map.addLayer(
+    {
+      id: TRIP_PATH_LAYER_ID,
+      type: "line",
+      source: TRIP_PATH_SOURCE_ID,
+      layout: { "line-join": "round" },
+      paint: { "line-color": TRIP_PATH_COLOR, "line-width": 2.5, "line-dasharray": [4, 2] },
+    },
+    // Under the routes people draw, so it never hides one.
+    map.getLayer(MAP_ROUTES_OUTLINE_LAYER_ID) ? MAP_ROUTES_OUTLINE_LAYER_ID : undefined,
+  );
+}
+
+/**
+ * One numbered badge per spot. It floats above its spot and ignores the mouse,
+ * so a pin or the meeting point underneath still shows its halo, opens its menu
+ * and drags. A spot visited more than once gets one badge with every number.
+ */
+function tripStopMarkers(stops: TripStop[]): maplibregl.Marker[] {
+  const spots = new Map<string, { stop: TripStop; numbers: number[]; names: string[] }>();
+  stops.forEach((stop, index) => {
+    const key = `${stop.lat},${stop.lng}`;
+    const spot = spots.get(key) ?? { stop, numbers: [], names: [] };
+    spot.numbers.push(index + 1);
+    spot.names.push(stop.name);
+    spots.set(key, spot);
+  });
+  return [...spots.values()].map(({ stop, numbers, names }) => {
+    const el = document.createElement("div");
+    el.className = "flex flex-col items-center drop-shadow";
+    // Inline, because MapLibre's own marker styles would win over a class.
+    el.style.pointerEvents = "none";
+    const badge = document.createElement("div");
+    badge.className =
+      "flex h-6 min-w-6 items-center justify-center rounded-md border-2 border-white px-1 text-xs font-bold text-white";
+    badge.style.backgroundColor = TRIP_PATH_COLOR;
+    badge.textContent = numbers.join(" · ");
+    // On the badge, because MapLibre relabels the marker element itself.
+    badge.setAttribute("role", "img");
+    badge.setAttribute("aria-label", `Trip stop ${numbers.join(", ")}: ${names.join(", ")}`);
+    const stem = document.createElement("div");
+    stem.className = "h-5 w-0.5";
+    stem.style.backgroundColor = TRIP_PATH_COLOR;
+    el.append(badge, stem);
+    return new maplibregl.Marker({ element: el, anchor: "bottom" }).setLngLat([stop.lng, stop.lat]);
+  });
 }
 
 // The places each map was last given, so late icons redraw the latest ones.
@@ -534,6 +632,10 @@ interface RallyMapProps {
    * (e.g. on the home map, which has no single Notion to attach routes to).
    */
   mapRoutes?: MapRoute[];
+  /** Located itinerary steps in order (CM4), drawn as a numbered path. Pass a stable array. */
+  tripStops?: TripStop[];
+  /** Move the map to this spot and name it. A new object triggers one move; null leaves the camera alone. */
+  focus?: MapFocus | null;
   /**
    * Which route-drawing tool is active. Lifted up to the room page's
    * MapToolbar (collabmap.md CM1/CM2) so the pin tool and the route tools
@@ -602,6 +704,8 @@ export default function RallyMap({
   onMapClick,
   checkInGeofence,
   mapRoutes,
+  tripStops,
+  focus,
   activeTool = "none",
   onSaveRoute,
   onRequestSnap,
@@ -655,6 +759,9 @@ export default function RallyMap({
   checkInGeofenceRef.current = checkInGeofence;
   const mapRoutesRef = useRef(mapRoutes);
   mapRoutesRef.current = mapRoutes;
+  const tripStopsRef = useRef(tripStops);
+  tripStopsRef.current = tripStops;
+  const hasFocusedRef = useRef(false);
   const onSaveRouteRef = useRef(onSaveRoute);
   onSaveRouteRef.current = onSaveRoute;
   const onRequestSnapRef = useRef(onRequestSnap);
@@ -1196,6 +1303,13 @@ export default function RallyMap({
       finalizeDraw(map);
     });
 
+    // A replaced style fires "style.load"; one patched in place only fires
+    // "styledata", which is frequent, so that one just checks the path is there.
+    map.on("style.load", () => drawTripPath(map, tripStopsRef.current ?? []));
+    map.on("styledata", () => {
+      if (!map.getSource(TRIP_PATH_SOURCE_ID)) drawTripPath(map, tripStopsRef.current ?? []);
+    });
+
     map.on("load", () => {
       // Real venues, added first so they sit under presence and Notion pins.
       // Unclustered: they are the map's context layer, and clustering them
@@ -1477,8 +1591,9 @@ export default function RallyMap({
               // keep the blue pin accurate without stealing a map view the
               // person has panned to deliberately.
               if (!hasLocated) {
-                // A jump, not a flight: see `startMap`.
-                map.jumpTo({ center: [longitude, latitude], zoom: USER_ZOOM });
+                // A jump, not a flight: see `startMap`. Skipped if they already
+                // asked to see a place, so a slow first fix can't pull them away.
+                if (!hasFocusedRef.current) map.jumpTo({ center: [longitude, latitude], zoom: USER_ZOOM });
                 hasLocated = true;
                 startMap();
               }
@@ -1594,6 +1709,49 @@ export default function RallyMap({
     renderMapRoutes(map, mapRoutes ?? []);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapRoutes]);
+
+  // Itinerary path and its numbered stops (CM4). The line needs a loaded style
+  // (drawTripPath waits for it); the badges are plain markers and don't.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    drawTripPath(map, tripStops ?? []);
+    const markers = tripStopMarkers(tripStops ?? []);
+    markers.forEach((marker) => marker.addTo(map));
+    return () => markers.forEach((marker) => marker.remove());
+  }, [tripStops]);
+
+  // "View on map": go to the spot and name it.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !focus) return;
+    hasFocusedRef.current = true;
+    const center: [number, number] = [focus.lng, focus.lat];
+    const zoom = Math.max(map.getZoom(), USER_ZOOM);
+    // From far out, jump: flying in would download (and pay for) the tiles of
+    // every zoom level on the way.
+    if (map.getZoom() < 12) map.jumpTo({ center, zoom });
+    else map.easeTo({ center, zoom, duration: 600 });
+
+    const name = document.createElement("p");
+    name.className = "max-w-48 text-sm font-semibold text-neutral-800";
+    name.textContent = focus.name;
+    // A ring marks the exact spot, since a vote option has no pin of its own.
+    // Hollow and click-through, so a pin inside it still shows and works.
+    const ring = document.createElement("div");
+    ring.className = "h-11 w-11 rounded-full border-2 border-neutral-800";
+    ring.style.pointerEvents = "none";
+    const ringMarker = new maplibregl.Marker({ element: ring }).setLngLat(center).addTo(map);
+    // Below the spot, clear of a trip stop's badge above it.
+    const popup = new maplibregl.Popup({ anchor: "top", offset: 24, closeButton: false })
+      .setLngLat(center)
+      .setDOMContent(name)
+      .addTo(map);
+    popup.on("close", () => ringMarker.remove());
+    return () => {
+      popup.remove();
+    };
+  }, [focus]);
 
   // Notion pins, colored by type.
   useEffect(() => {

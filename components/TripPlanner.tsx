@@ -11,9 +11,11 @@ interface TripPlannerProps {
   /** Used to seed the "attach a place" search near the user, or the Notion's
    *  own meeting spot when the user's own location isn't known yet. */
   location: { lat: number; lng: number } | null;
+  /** Moves the room map to a step's location. */
+  onViewOnMap: (spot: { lat: number; lng: number; name: string }) => void;
 }
 
-export function TripPlanner({ notionId, location }: TripPlannerProps) {
+export function TripPlanner({ notionId, location, onViewOnMap }: TripPlannerProps) {
   const items = useQuery(api.tripPlanner.list, { notionId });
   const addItem = useMutation(api.tripPlanner.addItem);
   const removeItem = useMutation(api.tripPlanner.removeItem);
@@ -72,6 +74,9 @@ export function TripPlanner({ notionId, location }: TripPlannerProps) {
   async function handleClearLocation(itemId: Id<"tripItems">) {
     await setItemLocation({ notionId, itemId, clear: true });
   }
+
+  // The numbers on the map's path: located steps only, counted in order.
+  const stopIds = (items ?? []).filter((item) => item.lat !== undefined).map((item) => item._id);
 
   return (
     <div className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-xl">
@@ -143,11 +148,23 @@ export function TripPlanner({ notionId, location }: TripPlannerProps) {
               </div>
             </div>
 
-            {item.placeName && item.lat !== undefined && item.lng !== undefined && (
-              <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-blue-50 px-2 py-1.5 text-xs">
-                <span className="min-w-0 truncate text-blue-700">
-                  📍 {item.placeName} ({item.lat.toFixed(4)}, {item.lng.toFixed(4)})
+            {item.lat !== undefined && item.lng !== undefined && (
+              <div className="mt-2 flex items-center gap-2 rounded-lg bg-blue-50 px-2 py-1.5 text-xs">
+                <span
+                  title="This step's number on the map"
+                  className="shrink-0 rounded bg-pink-700 px-1.5 font-bold text-white"
+                >
+                  {stopIds.indexOf(item._id) + 1}
                 </span>
+                <span className="min-w-0 flex-1 truncate text-blue-700">{item.placeName || "Unnamed spot"}</span>
+                <button
+                  onClick={() =>
+                    onViewOnMap({ lat: item.lat!, lng: item.lng!, name: item.placeName || item.label })
+                  }
+                  className="shrink-0 font-semibold text-blue-700 underline"
+                >
+                  View on map
+                </button>
                 <button
                   onClick={() => handleClearLocation(item._id)}
                   className="shrink-0 font-semibold text-blue-700 underline"
@@ -159,7 +176,6 @@ export function TripPlanner({ notionId, location }: TripPlannerProps) {
 
             {locatingItemId === item._id && (
               <div className="mt-2">
-                {/* TODO: pan room map to this location once co-create map toolbar lands (CM1) */}
                 <PlacePicker
                   location={location}
                   value={null}
