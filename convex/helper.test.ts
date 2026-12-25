@@ -259,6 +259,21 @@ describe("no more than the person may do", () => {
     ).rejects.toThrow("already gone");
   });
 
+  test("an AI that names a place it never looked up is sent to look first", async () => {
+    const { t, ana, notionId } = await room();
+    await addPlace(t, "Habit Coffee");
+    aiSays(
+      { steps: [{ do: "add_stop", what: "Coffee", place: "P1" }] },
+      { steps: [{ do: "find_places", words: "habit" }] },
+      { steps: [{ do: "add_stop", what: "Coffee", place: "P1" }] },
+    );
+    const turn = await ask(ana, notionId);
+    expect(turn.did).toEqual(["Added the stop “Coffee” at Habit Coffee, 1 Main St."]);
+    expect(turn.refused).toEqual([]);
+    expect(sent).toHaveLength(3);
+    expect(sent[1]).toContain("was not looked up");
+  });
+
   test("an action that is not on the list is refused", async () => {
     const { t, ana, notionId } = await room({ joinPassword: "open sesame" });
     const before = await plan(t, notionId);
@@ -544,11 +559,11 @@ describe("while creating a plan", () => {
       {
         steps: [
           {
-            do: "set", title: "Picnic", mood: "active", starts: "2026-06-27T12:00", ends: null,
+            do: "set", title: "Picnic", mood: "active", starts: "2026-06-27T12:00", remove: ["ends"],
             fewest_people: 3, answer_by: "2026-06-27T10:00",
           },
           { do: "set_place", place: "P1" },
-          { do: "add_stop", what: "Swim", time: "2 PM", place: "P1" },
+          { do: "add_stop", what: "Swim", time: "2026-06-27T14:00", place: "P1" },
           { do: "remove_stop", stop: "S1" },
           { do: "invite", people: ["H1"] },
           { do: "set", visibility: "public" },
@@ -563,7 +578,7 @@ describe("while creating a plan", () => {
       endsAt: null,
       minimum: { minYeses: 3, answerBy: Date.parse("2026-06-27T17:00:00Z") },
       place: { placeId, name: "Beacon Hill" },
-      stops: [{ label: "Swim", timeLabel: "2 PM", placeId }],
+      stops: [{ label: "Swim", timeLabel: "2:00 PM", placeId }],
     });
     expect(turn.refused).toEqual(["I can’t do that one for you."]);
     expect(await ana.query(api.notions.mine, {})).toEqual([]);
@@ -576,6 +591,25 @@ describe("while creating a plan", () => {
       walkMinutes: 0, type: "private", origin: "user", invitedUserIds: [], stops: turn.changes.stops,
     });
     expect(await stopsOf(ana, notionId)).toEqual(["Swim"]);
+  });
+
+  test("a blank for something nobody mentioned wipes nothing", async () => {
+    const t = setup();
+    const ana = await person(t, "Ana");
+    const blanks = { ends: null, most_people: null, house_rules: null };
+    aiSays({
+      steps: [{ do: "set", title: "Picnic", words: "", mood: "active", ...blanks, starts: "2026-06-27T12:00", fewest_people: 3, answer_by: "2026-06-27T10:00" }],
+    });
+    const filledIn = { title: "Picnic", mood: "active", startsAt: Date.parse("2026-06-27T19:00:00Z") };
+    const turn = await draft(ana, filledIn);
+    // Not the title, the mood or the start either: they were so already.
+    expect(Object.keys(turn.changes)).toEqual(["minimum"]);
+    expect(turn.did).toHaveLength(1);
+
+    aiSays({ steps: [{ do: "set", remove: ["starts", "ends", "most_people", "house_rules", "fewest_people"] }] });
+    expect((await draft(ana, filledIn)).changes).toEqual({
+      startsAt: null, endsAt: null, memberCap: null, houseRules: null, minimum: null,
+    });
   });
 
   test("needs someone signed in", async () => {

@@ -140,7 +140,7 @@ export async function askAi(question: {
         noteCost(ai.name, answer?.usage, Date.now() - started, response);
         const content: unknown = answer?.choices?.[0]?.message?.content;
         if (typeof content !== "string" || !content) throw new Error("The AI answered with nothing");
-        return content;
+        return plainTyping(content);
       }
       const code = await errorCode(response);
       const pause = attempt === 1 ? pauseBeforeAskingAgain(response, code, patienceMs) : null;
@@ -153,6 +153,9 @@ export async function askAi(question: {
     clearTimeout(timer);
   }
 }
+
+/** Some models write hyphens and spaces that look ordinary and are not, which trips up our checks. */
+const plainTyping = (text: string) => text.replace(/[\u2010\u2011]/g, "-").replace(/[\u00a0\u202f]/g, " ");
 
 /** One line in the deployment's log for each call, with numbers only and never any words. */
 function noteCost(name: string, usage: unknown, ms: number, response: Response) {

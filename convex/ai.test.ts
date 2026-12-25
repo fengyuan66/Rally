@@ -50,6 +50,12 @@ test("what people typed is sent apart from the rules", async () => {
   expect(sentTo(fake).body).toMatchObject({ messages, max_tokens: 500 });
 });
 
+test("hyphens and spaces come out as the ones on a keyboard", async () => {
+  setUp({ GMI_API_KEY: "not-a-real-key" });
+  aiReplies(says('{"title":"Beginner\u2011friendly at 7\u202fPM"}'));
+  expect(await askAi(question)).toBe('{"title":"Beginner-friendly at 7 PM"}');
+});
+
 test("an error or an empty answer throws, without repeating what was sent", async () => {
   setUp({ GMI_API_KEY: "not-a-real-key" });
   aiReplies({ body: { error: { message: "typed by people", code: "typed by people" } }, status: 500 });

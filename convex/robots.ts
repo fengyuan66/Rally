@@ -690,9 +690,10 @@ export const makePlan = internalMutation({
     const typed = units.map((unit) => unit.hand.freeText);
     const names = units.flatMap((unit) => unit.people.map(({ user }) => user.name ?? ""));
     const say = (text: string, max: number) =>
-      wordsForAi(text, names) === text.trim() ? fitToShow(text, max, typed) : null;
+      wordsForAi(text, names) === wordsForAi(text, []) ? fitToShow(text, max, typed) : null;
     const mood = commonMood(units);
     const timeZone = zoneAt(place.lat, place.lng);
+    const blurb = say(idea.blurb, SENTENCE_MAX) ?? `A few people from the Lobby, at ${place.name}.`;
     const hoursNote =
       openFor(place, startsAt, minutes, timeZone) === "unknown"
         ? " Rally doesn’t know its opening hours, so check before you go."
@@ -703,7 +704,7 @@ export const makePlan = internalMutation({
     const fromUserId = await robotId(ctx);
     const notionId = await insertNotion(ctx, {
       title: say(idea.title, TITLE_MAX) ?? `${moodById(mood)?.emoji ?? "👋"} Meet at ${place.name}`.slice(0, 80),
-      blurb: (say(idea.blurb, SENTENCE_MAX) ?? `A few people from the Lobby, at ${place.name}.`) + hoursNote,
+      blurb: blurb.replace(/[\p{L}\p{N}]$/u, "$&.") + hoursNote,
       mood,
       placeName: place.name,
       placeId: place._id,
