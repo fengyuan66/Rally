@@ -70,6 +70,33 @@ describe("being invited is not being in", () => {
     expect(await cat.query(api.invites.mine, {})).toEqual([]);
   });
 
+  test("someone who left before it closed is not a no-show, unless they came back", async () => {
+    const t = setup();
+    const [ana, ben, cy] = [await person(t, "Ana"), await person(t, "Ben"), await person(t, "Cy")];
+    const notionId = await makeNotion(ana, { type: "public" });
+    for (const who of [ben, cy]) {
+      await who.mutation(api.notions.join, { notionId });
+      await who.mutation(api.notions.leave, { notionId });
+    }
+    await cy.mutation(api.notions.join, { notionId });
+    await ana.mutation(api.notions.close, { notionId });
+
+    const rows = await checkInsFor(t, notionId);
+    expect(rows.some((row) => row.userId === ben.id)).toBe(false);
+    expect(rows.find((row) => row.userId === cy.id)?.state).toBe("no_show");
+  });
+
+  test("the room page knows about an unanswered invite, and only for the person invited", async () => {
+    const t = setup();
+    const [ana, ben, cy] = [await person(t, "Ana"), await person(t, "Ben"), await person(t, "Cy")];
+    await befriend(t, ana, ben);
+    const notionId = await makeNotion(ana, { invite: [ben] });
+    const invited = async (who: Person) => (await who.query(api.notions.get, { notionId }))?.isInvited;
+    expect([await invited(ben), await invited(cy)]).toEqual([true, false]);
+    await answer(ben, false);
+    expect(await invited(ben)).toBe(false);
+  });
+
   test("the same invite is never sent twice, even after a no or after leaving", async () => {
     const t = setup();
     const [ana, ben] = [await person(t, "Ana"), await person(t, "Ben")];

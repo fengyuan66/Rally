@@ -349,6 +349,12 @@ export const get = query({
       .query("joinRequests")
       .withIndex("by_notion_and_user", (q) => q.eq("notionId", notionId).eq("userId", userId))
       .unique();
+    // An invite the caller has not answered. It opens the door to a private or
+    // approval-only Notion (see `join`), so the room page must offer JOIN.
+    const myInvite = await ctx.db
+      .query("notionInvites")
+      .withIndex("by_notion_and_to_user", (q) => q.eq("notionId", notionId).eq("toUserId", userId))
+      .unique();
     let pendingRequestCount = 0;
     if (isOwner) {
       const pending = await ctx.db
@@ -379,6 +385,7 @@ export const get = query({
       memberCount: memberRows.length,
       isFull: notion.memberCap !== undefined && memberRows.length >= notion.memberCap,
       myJoinRequest: myRequest?.state ?? null,
+      isInvited: myInvite?.state === "pending",
       pendingRequestCount,
       pendingInviteCount: waiting.length,
       // Why the caller may not join (convex/access.ts), or null.
@@ -901,5 +908,13 @@ export const leave = mutation({
     }
 
     await ctx.db.delete(membership._id);
+
+    // Someone who left is not expected any more, so closing the Notion must not
+    // count them as a no-show. An arrival that did happen stays on record.
+    const checkIn = await ctx.db
+      .query("checkIns")
+      .withIndex("by_notion_and_user", (q) => q.eq("notionId", notionId).eq("userId", userId))
+      .unique();
+    if (checkIn?.state === "pending") await ctx.db.delete(checkIn._id);
   },
 });
