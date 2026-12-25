@@ -588,7 +588,7 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
               {activeTab === "split" && <BillSplitPanel notionId={notionId} />}
               {activeTab === "gear" && <EquipmentList notionId={notionId} userId={currentUserId} />}
               {activeTab === "trip" && <TripPlanner notionId={notionId} location={toolsLocation} onViewOnMap={viewOnMap} />}
-              {activeTab === "helper" && <HelperPanel {...slotProps} location={toolsLocation} />}
+              {activeTab === "helper" && <HelperPanel {...slotProps} />}
               {activeTab === "safety" && (
                 <div className="space-y-3">
                   {LET_FRIEND_KNOW_READY && <LetFriendKnow {...slotProps} />}

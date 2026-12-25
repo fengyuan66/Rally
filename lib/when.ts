@@ -21,9 +21,9 @@ const NIGHT_ENDS_HOUR = 4;
 /** Raising a hand for a time that is nearly over means the next one. */
 const SHORTEST_MS = HOUR;
 
-type LocalDate = { year: number; month: number; day: number; hour: number; minute: number };
+export type LocalDate = { year: number; month: number; day: number; hour: number; minute: number };
 
-function localDate(at: number, timeZone: string): LocalDate {
+export function localDate(at: number, timeZone: string): LocalDate {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone,
     hourCycle: "h23",
@@ -46,7 +46,7 @@ function localDate(at: number, timeZone: string): LocalDate {
 const asUtc = (d: LocalDate) => Date.UTC(d.year, d.month - 1, d.day, d.hour, d.minute);
 
 /** The moment a clock in that time zone shows this date and hour. */
-function momentOf(date: LocalDate, timeZone: string): number {
+export function momentOf(date: LocalDate, timeZone: string): number {
   const wanted = asUtc(date);
   let at = wanted;
   // Twice, because the first guess can land on the other side of a clock change.

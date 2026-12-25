@@ -809,6 +809,16 @@ export default defineSchema({
     calls: v.number(),
   }).index("by_hour", ["hour"]),
 
+  // Used by: J7. How often one person has called the helper's AI lately, one row
+  // per person. Counts only: what they said to it is never stored.
+  helperUses: defineTable({
+    userId: v.id("users"),
+    hourStart: v.number(),
+    hourCount: v.number(),
+    dayStart: v.number(),
+    dayCount: v.number(),
+  }).index("by_user", ["userId"]),
+
   // -------------------------------------------------------------------------
   // Supervision mode (J4).
   // -------------------------------------------------------------------------

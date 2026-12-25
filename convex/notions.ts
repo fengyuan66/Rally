@@ -1,5 +1,5 @@
 import { internalMutation, mutation, query, MutationCtx } from "./_generated/server";
-import { ConvexError, v } from "convex/values";
+import { ConvexError, Infer, v } from "convex/values";
 import { Doc, Id } from "./_generated/dataModel";
 import { assertMayJoin, hasStrangers, joinRefusal, loadCircle, mayJoin, memberIds } from "./access";
 import { haversineMeters, latBand } from "./geo";
@@ -18,12 +18,23 @@ import {
 } from "./joinSecret";
 import {
   HOUSE_RULES_MAX_LENGTH,
+  MAX_DRAFT_STOPS,
   MAX_JOIN_PASSWORD_LENGTH,
   MEMBER_CAP_MAX,
   MEMBER_CAP_MIN,
   MIN_JOIN_PASSWORD_LENGTH,
   normalizeJoinName,
 } from "../lib/notionJoin";
+
+/** A trip stop drafted before the Notion exists: by its maker, the helper, or a copy. */
+export const draftStop = v.object({
+  label: v.string(),
+  timeLabel: v.string(),
+  lat: v.optional(v.number()),
+  lng: v.optional(v.number()),
+  placeId: v.optional(v.id("places")),
+  placeName: v.optional(v.string()),
+});
 
 // The content of a Notion, without the two fields the caller may not freely
 // choose: `type` and `origin`. The RALLY form (`create`) supplies both, but the
@@ -54,6 +65,8 @@ export const notionContentFields = {
   // includes the owner. See convex/planMinimum.ts.
   minYeses: v.optional(v.number()),
   answerBy: v.optional(v.number()),
+  // The trip it starts out with. More are added in the room.
+  stops: v.optional(v.array(draftStop)),
 };
 
 // The creator is never a client argument: `create` takes it from ctx.auth and
@@ -121,7 +134,10 @@ function hashOrThrow(password: string) {
   return { salt, hash: hashJoinPassword(password, salt) };
 }
 
-/** Every Notion is made here. convex/robots.ts calls it too, with `awaitingOwner`. */
+/**
+ * Every Notion is made here. `createdBy` must come from the session, or be a robot.
+ * Also called by convex/copyNotion.ts, and by convex/robots.ts with `awaitingOwner`.
+ */
 export async function insertNotion(
   ctx: MutationCtx,
   args: {
@@ -149,6 +165,7 @@ export async function insertNotion(
     joinPassword?: string;
     minYeses?: number;
     answerBy?: number;
+    stops?: Infer<typeof draftStop>[];
     sponsor?: {
       businessName: string;
       provider: string;
@@ -235,6 +252,20 @@ export async function insertNotion(
       joinedAt: Date.now(),
     });
     await ensureCheckIn(ctx, notionId, args.createdBy);
+  }
+
+  const stops = (args.stops ?? []).filter((stop) => stop.label.trim());
+  if (stops.length > MAX_DRAFT_STOPS) {
+    throw new ConvexError(`Start with at most ${MAX_DRAFT_STOPS} stops.`);
+  }
+  for (const [order, stop] of stops.entries()) {
+    await ctx.db.insert("tripItems", {
+      ...stop,
+      label: stop.label.trim(),
+      notionId,
+      order,
+      addedBy: args.createdBy,
+    });
   }
 
   if ((args.minYeses === undefined) !== (args.answerBy === undefined)) {
