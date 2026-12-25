@@ -10,9 +10,11 @@ interface VotingPanelProps {
   notionId: Id<"notions">;
   /** Used to seed the "attach a place" search for a vote option. */
   location: { lat: number; lng: number } | null;
+  /** Moves the room map to an option's location. */
+  onViewOnMap: (spot: { lat: number; lng: number; name: string }) => void;
 }
 
-export function VotingPanel({ notionId, location }: VotingPanelProps) {
+export function VotingPanel({ notionId, location, onViewOnMap }: VotingPanelProps) {
   const votes = useQuery(api.votes.listForNotion, { notionId });
   const createVote = useMutation(api.votes.createVote);
 
@@ -99,7 +101,7 @@ export function VotingPanel({ notionId, location }: VotingPanelProps) {
           <p className="text-sm text-neutral-400">No votes yet.</p>
         )}
         {votes?.map((v) => (
-          <VoteCard key={v._id} notionId={notionId} voteId={v._id} location={location} />
+          <VoteCard key={v._id} notionId={notionId} voteId={v._id} location={location} onViewOnMap={onViewOnMap} />
         ))}
       </div>
     </div>
@@ -110,11 +112,8 @@ function VoteCard({
   notionId,
   voteId,
   location,
-}: {
-  notionId: Id<"notions">;
-  voteId: Id<"votes">;
-  location: { lat: number; lng: number } | null;
-}) {
+  onViewOnMap,
+}: VotingPanelProps & { voteId: Id<"votes"> }) {
   // `myOptionIndex` in the result is the signed-in user's own ballot.
   const results = useQuery(api.votes.results, { voteId });
   const castBallot = useMutation(api.votes.castBallot);
@@ -195,10 +194,14 @@ function VoteCard({
               </div>
 
               {geotag && (
-                <div className="mt-1 flex items-center justify-between gap-2 rounded-lg bg-blue-50 px-2 py-1 text-xs">
-                  <span className="min-w-0 truncate text-blue-700">
-                    📍 {geotag.label ?? "View location"} ({geotag.lat.toFixed(4)}, {geotag.lng.toFixed(4)})
-                  </span>
+                <div className="mt-1 flex items-center gap-2 rounded-lg bg-blue-50 px-2 py-1 text-xs">
+                  <span className="min-w-0 flex-1 truncate text-blue-700">📍 {geotag.label || "Unnamed spot"}</span>
+                  <button
+                    onClick={() => onViewOnMap({ lat: geotag.lat, lng: geotag.lng, name: geotag.label || opt })}
+                    className="shrink-0 font-semibold text-blue-700 underline"
+                  >
+                    View on map
+                  </button>
                   <button
                     onClick={() => handleClearGeotag(i)}
                     className="shrink-0 font-semibold text-blue-700 underline"
@@ -210,7 +213,6 @@ function VoteCard({
 
               {locatingOption === i && (
                 <div className="mt-1">
-                  {/* TODO: pan room map to this location once co-create map toolbar lands (CM1) */}
                   <PlacePicker
                     location={location}
                     value={null}
