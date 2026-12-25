@@ -5,6 +5,7 @@ import { useMutation } from "convex/react";
 import { useRouter } from "next/navigation";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
+import { errorText } from "@/lib/errorText";
 
 interface LeaveNotionProps {
   notionId: Id<"notions">;
@@ -33,7 +34,7 @@ export function LeaveNotion({ notionId, isOwner, members, currentUserId }: Leave
       });
       router.push("/");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn’t leave this Notion.");
+      setError(errorText(cause, "Couldn’t leave this Notion."));
       setBusy(false);
     }
   }

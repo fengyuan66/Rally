@@ -5,6 +5,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
 import { api } from "@/convex/_generated/api";
 import { SafetyNote } from "@/components/SafetyNote";
+import { clockTime } from "@/lib/clock";
 import { errorText } from "@/lib/errorText";
 import { moodById } from "@/lib/moods";
 
@@ -87,7 +88,7 @@ export default function JoinByInvite({ params }: { params: Promise<{ code: strin
             {preview.placeAddress ? ` · ${preview.placeAddress}` : ""}
           </div>
           {preview.startsAt !== null && (
-            <div>🕒 {new Date(preview.startsAt).toLocaleString()}</div>
+            <div>🕒 {clockTime(preview.startsAt)}</div>
           )}
           <div>
             👥 {preview.memberCount} in

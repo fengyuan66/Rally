@@ -4,6 +4,8 @@ import { useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
+import { clockTime } from "@/lib/clock";
+import { errorText } from "@/lib/errorText";
 
 interface ConnectionsPanelProps {
   notionId: Id<"notions">;
@@ -37,7 +39,7 @@ export function ConnectionsPanel({ notionId, isOwner }: ConnectionsPanelProps) {
       await work();
       setNote(done);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "That didn’t work.");
+      setError(errorText(cause));
     } finally {
       setBusy(false);
     }
@@ -72,7 +74,7 @@ export function ConnectionsPanel({ notionId, isOwner }: ConnectionsPanelProps) {
           )}
           {connection.lastPostedAt && (
             <p className="mt-1 text-xs text-neutral-500">
-              Last posted {new Date(connection.lastPostedAt).toLocaleString()}
+              Last posted {clockTime(connection.lastPostedAt)}
             </p>
           )}
           {connection.lastError && (

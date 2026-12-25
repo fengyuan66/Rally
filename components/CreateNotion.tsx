@@ -192,20 +192,21 @@ export function CreateNotion({
     let cancelled = false;
     setWalkingRoute(null);
     setRouteError(null);
-    void getWalkingRoute({ from: location, to: { lat: place.lat, lng: place.lng } })
+    const from = { lat: location.lat, lng: location.lng }; // The Lobby's also has a radius.
+    void getWalkingRoute({ from, to: { lat: place.lat, lng: place.lng } })
       .then((route) => {
         if (!cancelled) setWalkingRoute(route);
       })
-      .catch((cause) => {
-        if (!cancelled) setRouteError(cause instanceof Error ? cause.message : "Couldn’t calculate a walking route.");
+      .catch(() => {
+        if (!cancelled) setRouteError("Rally couldn’t work out the walk. You can still make the plan.");
       });
     return () => { cancelled = true; };
   }, [location?.lat, location?.lng, place?.lat, place?.lng, getWalkingRoute]);
 
-  // The walking time is a nicety on a copy: the place came with it, perhaps in
-  // someone's inbox where there is no map and no location.
+  // The walking time is a nicety. Worth a short wait, but no location or no route
+  // must never stop someone from making a plan.
   const waitingForWalk =
-    Boolean(place) && !walkMinutes && (!copyOf || (location !== null && routeError === null));
+    Boolean(place) && location !== null && !walkMinutes && routeError === null;
 
   /** Takes what the helper filled in. The person still creates the plan themselves. */
   function applyChanges(changes: FormChanges) {
@@ -260,7 +261,7 @@ export function CreateNotion({
       return;
     }
     if (waitingForWalk) {
-      setError(routeError ?? "Calculating the walking route…");
+      setError("Calculating the walking route…");
       return;
     }
     const startsAt = startsAtLocal ? new Date(startsAtLocal).getTime() : NaN;
@@ -317,8 +318,7 @@ export function CreateNotion({
         lng: meetingLng,
         // With no scheduled time, the route is for leaving immediately.
         leaveInMinutes: startsAtLocal ? leaveInMinutesFor(startsAt, roundedWalk) : 0,
-        // The form only enables creation after routing succeeds, so this is a
-        // provider-calculated duration rather than a straight-line guess.
+        // From the route provider, or 0 when it could not say. Never a guess.
         walkMinutes: roundedWalk,
         invitedUserIds: [] as Id<"users">[],
         startsAt: startsAtLocal ? startsAt : undefined,

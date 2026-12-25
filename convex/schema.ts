@@ -193,6 +193,8 @@ export default defineSchema({
     // If the plan has fewer than that at `answerBy` (epoch ms), it fell through.
     // `planState` is absent on a plan with no minimum.
     minYeses: v.optional(v.number()),
+    // It fell through because its owner ended it before it started.
+    calledOff: v.optional(v.boolean()),
     answerBy: v.optional(v.number()),
     planState: v.optional(
       v.union(v.literal("gathering"), v.literal("confirmed"), v.literal("fell_through")),

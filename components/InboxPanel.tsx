@@ -6,8 +6,8 @@ import { useRouter } from "next/navigation";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import { CopyNotion } from "@/components/CopyNotion";
-import { clockTime } from "@/components/MinimumNote";
 import { SafetyNote } from "@/components/SafetyNote";
+import { clockTime } from "@/lib/clock";
 import { errorText } from "@/lib/errorText";
 import { moodById } from "@/lib/moods";
 
@@ -63,7 +63,7 @@ export function InviteCard({ invite }: { invite: Invite }) {
           </p>
           {notion.startsAt !== null && (
             <p className="text-xs text-neutral-500">
-              🕒 {new Date(notion.startsAt).toLocaleString()}
+              🕒 {clockTime(notion.startsAt)}
             </p>
           )}
           {notion.minimum && (
@@ -162,7 +162,7 @@ export function InboxPanel() {
                 <p className="text-sm">{notice.text}</p>
               )}
               <p className="text-xs text-neutral-400">
-                {new Date(notice.createdAt).toLocaleString()}
+                {clockTime(notice.createdAt)}
               </p>
             </li>
           ))}

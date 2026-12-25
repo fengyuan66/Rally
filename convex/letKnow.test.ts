@@ -11,7 +11,7 @@ async function world() {
 }
 const idOf = (link: string | null) => link?.split("/").pop() ?? "";
 
-test("one tap sends Harry's message, with only the plan's basics", async () => {
+test("one tap sends the automatic message, with only the plan's basics", async () => {
   const { t, ana, ben, cat, notionId } = await world();
   await ana.mutation(api.messages.send, { notionId, body: "private chat" });
   await ana.mutation(api.tripPlanner.addItem, { notionId, label: "Secret stop", timeLabel: "9 pm" });

@@ -17,7 +17,7 @@ import {
   roughDistance,
 } from "@/components/LobbyRoom";
 import { LobbySheet } from "@/components/LobbySheet";
-import { clockTime } from "@/components/MinimumNote";
+import { clockTime } from "@/lib/clock";
 import { PartyInvite, PartyPanel } from "@/components/PartyPanel";
 import { ProfileEditor } from "@/components/ProfileEditor";
 import { listNames, MyHand, RaiseHand } from "@/components/RaiseHand";
@@ -208,7 +208,7 @@ function LobbyInside({
   }
 
   return (
-    <main className="flex h-dvh flex-col overflow-hidden">
+    <main className="flex h-[calc(100dvh-var(--top-strip,0px))] flex-col overflow-hidden">
       <header className="z-10 flex items-center gap-2 bg-white px-3 py-2 shadow">
         <Link href="/" className="px-1 py-2 text-sm text-neutral-500">
           ← map

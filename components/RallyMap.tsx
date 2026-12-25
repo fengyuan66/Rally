@@ -1079,6 +1079,11 @@ export default function RallyMap({
       if (mapStarted) return;
       mapStarted = true;
       clearTimeout(locationWaitTimer);
+      // In a plan's room, its meeting point is a better start than the whole world.
+      const base = notionBaseRef.current;
+      if (!youLocationRef.current && !hasFocusedRef.current && base) {
+        map.jumpTo({ center: [base.lng, base.lat], zoom: USER_ZOOM });
+      }
       map.setStyle(style);
     };
     const locationWaitTimer = setTimeout(startMap, LOCATION_WAIT_MS);
@@ -1597,9 +1602,9 @@ export default function RallyMap({
                 // asked to see a place, so a slow first fix can't pull them away.
                 if (!hasFocusedRef.current) map.jumpTo({ center: [longitude, latitude], zoom: USER_ZOOM });
                 hasLocated = true;
-                startMap();
               }
               placeYouMarker(latitude, longitude);
+              startMap();
               const movedMeters = lastReportedLocation
                 ? haversineMeters(lastReportedLocation.lat, lastReportedLocation.lng, latitude, longitude)
                 : Infinity;

@@ -27,7 +27,7 @@ export function basicsOf(notion: Doc<"notions">) {
   };
 }
 
-/** Harry's automatic message. */
+/** The automatic message. */
 export function letKnowText(name: string, planTitle: string): string {
   return `${name} would like to let you know that they plan to go to “${planTitle}”.`;
 }

@@ -224,7 +224,7 @@ function VoteCard({
           );
         })}
       </div>
-      <p className="mt-2 text-xs text-neutral-400">{results.totalBallots} vote(s)</p>
+      <p className="mt-2 text-xs text-neutral-400">{results.totalBallots === 1 ? "1 vote" : `${results.totalBallots} votes`}</p>
     </div>
   );
 }

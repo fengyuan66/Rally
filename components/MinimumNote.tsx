@@ -1,13 +1,4 @@
-/** "By 7:30 PM", or "by Sat 7:30 PM" when it is not today. */
-export function clockTime(at: number): string {
-  const date = new Date(at);
-  const today = date.toDateString() === new Date().toDateString();
-  return date.toLocaleString(undefined, {
-    weekday: today ? undefined : "short",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
+import { clockTime } from "@/lib/clock";
 
 interface MinimumNoteProps {
   planState: "gathering" | "confirmed" | "fell_through";

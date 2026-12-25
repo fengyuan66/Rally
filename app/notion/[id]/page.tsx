@@ -1,12 +1,13 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { use, useCallback, useEffect, useMemo, useState } from "react";
+import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAction, useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { useCurrentUser } from "@/lib/currentUser";
+import { clockTime } from "@/lib/clock";
 import { errorText } from "@/lib/errorText";
 import { moodById } from "@/lib/moods";
 import { leaveText } from "@/lib/notionJoin";
@@ -22,6 +23,7 @@ import { ContactSharePanel } from "@/components/ContactSharePanel";
 import { CheckInPanel } from "@/components/CheckInPanel";
 import { InvitePanel } from "@/components/InvitePanel";
 import { ConnectionsPanel } from "@/components/ConnectionsPanel";
+import { CloseNotion } from "@/components/CloseNotion";
 import { LeaveNotion } from "@/components/LeaveNotion";
 import { SupervisionPanel, READY as SUPERVISION_READY } from "@/components/SupervisionPanel";
 import { SafehandPanel, READY as SAFEHAND_READY } from "@/components/SafehandPanel";
@@ -84,6 +86,12 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
     status: messagesStatus,
     loadMore: loadOlderMessages,
   } = usePaginatedQuery(api.messages.list, isMember ? { notionId } : "skip", { initialNumItems: 50 });
+  // The chat opens at its newest message and follows new ones, not older ones being loaded.
+  const chatBox = useRef<HTMLDivElement>(null);
+  const newestMessageId = recentMessages[0]?._id;
+  useEffect(() => {
+    if (chatBox.current) chatBox.current.scrollTop = chatBox.current.scrollHeight;
+  }, [newestMessageId, tab]);
   const joinNotion = useMutation(api.notions.join);
   const getWalkingRoute = useAction(api.walking.route);
   const [joining, setJoining] = useState(false);
@@ -97,7 +105,6 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
     location ? { lat: location.lat, lng: location.lng, radiusMeters: 5000 } : "skip",
   );
   const send = useMutation(api.messages.send);
-  const close = useMutation(api.notions.close);
   // Member-only on the server, so it waits on the same gate the tools do.
   const geofence = useQuery(api.checkins.geofence, isMember ? { notionId } : "skip");
   const mapPins = useQuery(api.mapFeatures.listPins, isMember ? { notionId } : "skip");
@@ -255,18 +262,25 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
     return <main className="flex h-dvh items-center justify-center">Loading…</main>;
   }
   if (data === null) {
-    return <main className="flex h-dvh items-center justify-center">This Notion doesn&apos;t exist.</main>;
+    return (
+      <main className="flex h-dvh flex-col items-center justify-center gap-3 p-6 text-center">
+        <p className="font-semibold">You can’t open this plan</p>
+        <p className="max-w-xs text-sm text-neutral-500">
+          It’s invite-only, or it doesn’t exist any more. If someone sent you an invite link, open
+          that instead.
+        </p>
+        <button onClick={() => router.push("/")} className="rounded-xl border border-neutral-300 px-5 py-2 font-semibold">
+          Back to map
+        </button>
+      </main>
+    );
   }
 
   // Reached by tapping another pin from inside a room, or by a shared link.
   if (!isMember) {
-    const inviteOnly = data.notion.type === "private" && !data.isInvited;
     const askFirst = data.notion.requiresApproval && !data.isInvited;
     const waiting = data.myJoinRequest === "pending" && !data.isInvited;
     const standing = () => {
-      if (inviteOnly) {
-        return "This one is invite-only. Open its invite link, or join with its name and password.";
-      }
       if (data.joinRefusal) return data.joinRefusal;
       if (data.isFull) return "This Notion is full.";
       if (data.isInvited) return "You’re invited. Join to see the chat and the group tools.";
@@ -287,7 +301,7 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
         <p className="text-sm text-neutral-500">
           {standing()}
         </p>
-        {data.hasStrangers && !data.joinRefusal && !inviteOnly && <SafetyNote />}
+        {data.hasStrangers && !data.joinRefusal && <SafetyNote />}
         {joinError && <p className="text-sm text-red-600">{joinError}</p>}
         <div className="flex gap-2">
           <button
@@ -306,7 +320,6 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
               joining ||
               data.notion.state === "closed" ||
               data.joinRefusal !== null ||
-              inviteOnly ||
               data.isFull ||
               waiting
             }
@@ -350,7 +363,8 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
       (!("closedOnly" in item) || isClosed) &&
       (!("ready" in item) || item.ready) &&
       !((item.id === "review" || item.id === "afterwards") && fellThrough),
-  );
+    // Once it is over, what comes after goes first: a phone shows about four tabs.
+  ).sort((a, b) => Number("closedOnly" in b) - Number("closedOnly" in a));
   const slotProps = { notionId, userId: currentUserId, isOwner, closed: isClosed };
   // A closed room opens on the review step; anything else opens on chat. An
   // explicit pick wins, unless that tab has since disappeared.
@@ -441,13 +455,8 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
     await send({ notionId, body });
   }
 
-  async function handleClose() {
-    await close({ notionId });
-    router.push("/");
-  }
-
   return (
-    <main className="flex h-dvh w-dvw overflow-hidden bg-neutral-100">
+    <main className="relative flex h-[calc(100dvh-var(--top-strip,0px))] w-dvw overflow-hidden bg-neutral-100">
       <section className="relative min-w-0 flex-1">
         <RallyMap
           statuses={statusPins}
@@ -490,7 +499,7 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
         {!sidebarOpen && (
           <button
             onClick={() => setSidebarOpen(true)}
-            className="absolute right-4 top-4 rounded-xl border border-neutral-200 bg-white px-3 py-2 text-sm font-semibold shadow-lg"
+            className="absolute right-4 top-4 max-sm:bottom-12 max-sm:top-auto rounded-xl border border-neutral-200 bg-white px-3 py-2 text-sm font-semibold shadow-lg"
           >
             ☰ Open controls
           </button>
@@ -499,7 +508,9 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
 
       {sidebarOpen && (
         <aside
-          className="z-10 flex h-full shrink-0 flex-col overflow-y-auto border-l border-neutral-200 bg-white p-4 shadow-xl"
+          // On a phone the panel covers the map, and "Hide" brings the map back.
+          // Nothing in it may shrink: the panel scrolls instead.
+          className="z-10 flex h-full shrink-0 flex-col overflow-y-auto border-l border-neutral-200 bg-white p-4 shadow-xl max-sm:absolute max-sm:inset-0 max-sm:z-20 max-sm:!w-full [&>*]:shrink-0"
           style={{ width: `clamp(280px, ${sidebarWidth}px, 70vw)` }}
         >
           <div className="flex items-start justify-between gap-3">
@@ -507,10 +518,11 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
               ← map
             </button>
             <button onClick={() => setSidebarOpen(false)} className="rounded-lg px-2 py-1 text-sm text-neutral-500 hover:bg-neutral-100">
-              Hide
+              <span className="sm:hidden">Show map</span>
+              <span className="max-sm:hidden">Hide</span>
             </button>
           </div>
-          <div className="mt-2 flex items-center gap-2">
+          <div className="mt-2 flex items-center gap-2 max-sm:hidden">
             <label htmlFor="sidebar-width" className="text-xs font-medium text-neutral-500">Panel width</label>
             <input id="sidebar-width" type="range" min="280" max="640" step="10" value={sidebarWidth} onChange={(event) => setSidebarWidth(Number(event.target.value))} className="min-w-0 flex-1 accent-blue-600" />
           </div>
@@ -523,19 +535,26 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
             )}
             <h1 className="text-xl font-bold">{mood?.emoji} {notion.title}</h1>
             <p className="text-neutral-600">{notion.blurb}</p>
-            <p className="mt-1 text-sm text-neutral-500">{notion.placeName}{notion.placeAddress ? ` · ${notion.placeAddress}` : ""}{leaves && ` · ${leaves}`}{notion.state !== "closed" && ` · ${walkingRoute ? `${Math.max(1, Math.ceil(walkingRoute.durationSeconds / 60))}-min walk` : "calculating walking route…"}`}</p>
+            <p className="mt-1 text-sm text-neutral-500">{notion.placeName}{notion.placeAddress ? ` · ${notion.placeAddress}` : ""}{leaves && !leaves.startsWith("starts ") && ` · ${leaves}`}{notion.state !== "closed" && walkingRoute && ` · ${Math.max(1, Math.ceil(walkingRoute.durationSeconds / 60))}-min walk`}</p>
             {notion.startsAt !== undefined && (
-              <p className="mt-1 text-sm text-neutral-500">🕒 {new Date(notion.startsAt).toLocaleString()}</p>
+              <p className="mt-1 text-sm text-neutral-500">🕒 {clockTime(notion.startsAt)}</p>
             )}
             {notion.endsAt !== undefined && (
-              <p className="mt-1 text-sm text-neutral-500">🏁 ends {new Date(notion.endsAt).toLocaleString()}</p>
+              <p className="mt-1 text-sm text-neutral-500">🏁 ends {clockTime(notion.endsAt)}</p>
             )}
             <p className="mt-1 text-sm text-neutral-500">
               {notion.state === "closed" ? "Closed" : `Open · ${notion.type}`}
               {notion.requiresApproval ? " · approval required" : ""}
               {notion.memberCap !== undefined ? ` · ${data.memberCount}/${notion.memberCap}` : ""}
             </p>
-            {notion.planState && notion.minYeses !== undefined && notion.answerBy !== undefined && (
+            {notion.calledOff && (
+              <p className="mt-2 rounded-lg bg-neutral-100 px-3 py-2 text-sm text-neutral-700">
+                This one was called off before it started. Nobody counts as a no-show, and hands that
+                were up are back up in the Lobby.
+              </p>
+            )}
+            {notion.planState && notion.minYeses !== undefined && notion.answerBy !== undefined &&
+              !notion.calledOff && (!isClosed || fellThrough) && (
               <MinimumNote
                 planState={notion.planState}
                 minYeses={notion.minYeses}
@@ -573,7 +592,7 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
 
           {activeTab === "chat" ? (
             <>
-              <div className="mt-3 min-h-44 flex-1 space-y-2 rounded-xl bg-neutral-50 p-3">
+              <div ref={chatBox} className="mt-3 min-h-44 flex-1 space-y-2 overflow-y-auto rounded-xl bg-neutral-50 p-3">
                 {(messagesStatus === "CanLoadMore" || messagesStatus === "LoadingMore") && <button onClick={() => loadOlderMessages(50)} disabled={messagesStatus === "LoadingMore"} className="w-full text-xs font-semibold text-blue-600">{messagesStatus === "LoadingMore" ? "Loading…" : "Load older messages"}</button>}
                 {messages.length === 0 && <p className="text-sm text-neutral-400">No messages yet.</p>}
                 {messages.map((message) => <div key={message._id} className="text-sm"><span className="font-semibold">{message.user?.name ?? "someone"}: </span>{message.body}</div>)}
@@ -581,7 +600,7 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
               {!isClosed && <div className="mt-3 flex gap-2"><input value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => event.key === "Enter" && handleSend()} placeholder="Say something…" className="min-w-0 flex-1 rounded-lg border border-neutral-300 px-3 py-2 text-sm" /><button onClick={handleSend} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white">Send</button></div>}
             </>
           ) : (
-            <div className="mt-3 flex-1 overflow-y-auto pb-2">
+            <div className="mt-3 grow pb-2">
               {activeTab === "invite" && <InvitePanel notionId={notionId} isOwner={isOwner} />}
               {activeTab === "connect" && <ConnectionsPanel notionId={notionId} isOwner={isOwner} />}
               {activeTab === "checkin" && <CheckInPanel notionId={notionId} userId={currentUserId} closed={isClosed} />}
@@ -610,7 +629,15 @@ export default function NotionRoom({ params }: { params: Promise<{ id: string }>
             members={members}
             currentUserId={currentUserId}
           />
-          {isOwner && !isClosed && <button onClick={handleClose} className="mt-3 w-full rounded-lg border border-red-300 py-2 text-sm font-semibold text-red-600">Close this Notion</button>}
+          {isOwner && !isClosed && (
+            <CloseNotion
+              notionId={notionId}
+              happened={
+                notion.planState !== "gathering" &&
+                (notion.startsAt === undefined || notion.startsAt <= Date.now())
+              }
+            />
+          )}
         </aside>
       )}
     </main>

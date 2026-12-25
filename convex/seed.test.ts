@@ -177,7 +177,7 @@ describe("the ordinary run", () => {
     expect(await handsSeenBy(robin)).toEqual([["Maya", "now"]]);
     expect((await handsSeenBy(leo)).flat()).not.toContain("Robin");
     const notionId = await demoNotion(t, "skate-and-hot-chocolate");
-    expect((await leo.query(api.notions.get, { notionId }))!.joinRefusal).not.toBeNull();
+    expect(await leo.query(api.notions.get, { notionId })).toBeNull();
   });
 
   test("has supervision that is on, and still is after another run and days later", async () => {

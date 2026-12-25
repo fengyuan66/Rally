@@ -8,7 +8,7 @@ import { ensureCheckIn, markNoShows } from "./checkins";
 import { robotsGuests, sendInvite, withdrawInvites } from "./invites";
 import { tryPassword } from "./joinGuesses";
 import { addMember, assertNotEnded, memberCount } from "./membership";
-import { setMinimum } from "./planMinimum";
+import { callOff, setMinimum } from "./planMinimum";
 import { isRobotPlace } from "./robotPlaces";
 import {
   digestsMatch,
@@ -410,6 +410,10 @@ export const get = query({
       .unique();
     // A robot's plan nobody has joined yet exists only for the people it invited.
     if (notion.awaitingOwner && myInvite?.state !== "pending") return null;
+    // Where and when a private plan is stays with the people in it or asked into
+    // it. Its web address can be passed on; the invite link has its own page.
+    const isAsked = myInvite?.state === "pending" || myRequest?.state === "pending";
+    if (notion.type === "private" && !isMember && !isAsked) return null;
     let pendingRequestCount = 0;
     if (isOwner) {
       const pending = await ctx.db
@@ -941,15 +945,18 @@ export const setExitPoint = mutation({
 export const close = mutation({
   args: { notionId: v.id("notions") },
   handler: async (ctx, { notionId }) => {
+    const ownerId = await requireUserId(ctx);
     await requireOwner(ctx, notionId);
     // Already closed, perhaps because it fell through: nobody is a no-show then.
     const notion = await ctx.db.get(notionId);
     if (!notion || notion.state === "closed") return;
+    // Still short of its minimum, or not started yet: it never happened.
+    const isAhead = notion.startsAt !== undefined && notion.startsAt > Date.now();
+    if (notion.planState === "gathering" || isAhead) return await callOff(ctx, notion, ownerId);
     await ctx.db.patch(notionId, { state: "closed" });
     // Closing the Notion is what settles the no-show question, so a member who
-    // arrived late still counts as arrived. A plan still short of its minimum was
-    // never on, so nobody missed it.
-    if (notion.planState !== "gathering") await markNoShows(ctx, notionId);
+    // arrived late still counts as arrived.
+    await markNoShows(ctx, notionId);
     await withdrawInvites(ctx, notionId);
   },
 });

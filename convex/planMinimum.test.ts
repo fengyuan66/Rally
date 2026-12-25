@@ -252,3 +252,63 @@ test("a plan without a minimum is untouched by any of this", async () => {
   await passTime(t, 48 * HOUR);
   expect(await stateOf(t, notionId)).toEqual({ planState: undefined, state: "open" });
 });
+
+describe("a plan its owner ends", () => {
+  const review = (notionId: Id<"notions">, subjectId: Id<"users">) => ({
+    notionId, subjectId, rating: 1, comment: "", showedUp: false,
+  });
+  const noShows = async (who: Person) => (await who.query(api.checkins.myHistory, {})).noShows;
+
+  test("before it starts is called off: hands go back up, nobody is rated or a no-show", async () => {
+    const t = setup();
+    const [zed, ana] = [await person(t, "Zed"), await person(t, "Ana")];
+    await raise(ana);
+    const notionId = await planWith(zed, { minYeses: 2, startsAt: START + 4 * HOUR });
+    await sayYes(notionId, zed, ana);
+    expect((await stateOf(t, notionId)).planState).toBe("confirmed");
+    expect(await isUp(ana)).toBe(false);
+
+    const toldZed = (await zed.query(api.notifications.list, {})).length;
+    await zed.mutation(api.notions.close, { notionId });
+    expect(await stateOf(t, notionId)).toEqual({ planState: "fell_through", state: "closed" });
+    expect(await isUp(ana)).toBe(true);
+    expect((await ana.query(api.notifications.list, {}))[0].text).toBe(
+      "Zed called off “Karaoke”. Your hand is back up in the Lobby.",
+    );
+    expect(await zed.query(api.notifications.list, {})).toHaveLength(toldZed);
+    for (const who of [zed, ana]) expect(await noShows(who)).toBe(0);
+    await expect(ana.mutation(api.reviews.submit, review(notionId, zed.id))).rejects.toThrow(/never happened/);
+  });
+
+  test("while it is still short of its minimum is called off too", async () => {
+    const t = setup();
+    const [zed, ana] = [await person(t, "Zed"), await person(t, "Ana")];
+    await raise(ana);
+    const notionId = await planWith(zed);
+    await sayYes(notionId, zed, ana);
+    await zed.mutation(api.notions.close, { notionId });
+    expect(await stateOf(t, notionId)).toEqual({ planState: "fell_through", state: "closed" });
+  });
+
+  test("once it has started is simply over, and can be reviewed", async () => {
+    const t = setup();
+    const [zed, ana] = [await person(t, "Zed"), await person(t, "Ana")];
+    await raise(ana);
+    const notionId = await planWith(zed, { minYeses: 2, startsAt: START + 2 * HOUR });
+    await sayYes(notionId, zed, ana);
+    await passTime(t, 3 * HOUR);
+    await zed.mutation(api.notions.close, { notionId });
+    expect(await stateOf(t, notionId)).toEqual({ planState: "confirmed", state: "closed" });
+    await ana.mutation(api.reviews.submit, review(notionId, zed.id));
+  });
+
+  test("can only be ended by its owner", async () => {
+    const t = setup();
+    const [zed, ana] = [await person(t, "Zed"), await person(t, "Ana")];
+    await raise(ana);
+    const notionId = await planWith(zed, { minYeses: 2, startsAt: START + 4 * HOUR });
+    await sayYes(notionId, zed, ana);
+    await expect(ana.mutation(api.notions.close, { notionId })).rejects.toThrow();
+    expect((await stateOf(t, notionId)).state).toBe("open");
+  });
+});

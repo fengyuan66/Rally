@@ -57,14 +57,26 @@ export const settle = internalMutation({
   },
 });
 
-async function fallThrough(ctx: MutationCtx, notion: Doc<"notions">) {
+/**
+ * The owner ends a plan that was never on, or has not started. It is not "over":
+ * there is nothing to review and nobody missed it, just as when it falls through.
+ */
+export async function callOff(ctx: MutationCtx, notion: Doc<"notions">, ownerId: Id<"users">) {
+  await fallThrough(ctx, notion, ownerId);
+}
+
+async function fallThrough(ctx: MutationCtx, notion: Doc<"notions">, calledOffBy?: Id<"users">) {
   const inPlan = await memberIds(ctx, notion._id);
   const unanswered = await ctx.db
     .query("notionInvites")
     .withIndex("by_notion_and_state", (q) => q.eq("notionId", notion._id).eq("state", "pending"))
     .collect();
 
-  await ctx.db.patch(notion._id, { planState: "fell_through", state: "closed" });
+  await ctx.db.patch(notion._id, {
+    planState: "fell_through",
+    state: "closed",
+    calledOff: calledOffBy !== undefined,
+  });
   await withdrawInvites(ctx, notion._id);
 
   // Nobody was expected in the end, so nobody can be a no-show.
@@ -75,15 +87,16 @@ async function fallThrough(ctx: MutationCtx, notion: Doc<"notions">) {
   for (const row of checkIns) if (row.state === "pending") await ctx.db.delete(row._id);
 
   const back = await putBackUp(ctx, notion._id, inPlan);
-  const count = `${inPlan.length} of the ${notion.minYeses} people it needed`;
+  const why = calledOffBy
+    ? `${(await ctx.db.get(calledOffBy))?.name ?? "Its owner"} called off “${notion.title}”.`
+    : `“${notion.title}” isn’t happening: it got ${inPlan.length} of the ${notion.minYeses} people it needed.`;
   for (const userId of inPlan) {
+    if (userId === calledOffBy) continue;
     const handIsUp = back.has(userId);
     await notify(ctx, {
       userId,
       kind: "plan",
-      text: `“${notion.title}” isn’t happening: it got ${count}.${
-        handIsUp ? " Your hand is back up in the Lobby." : ""
-      }`,
+      text: `${why}${handIsUp ? " Your hand is back up in the Lobby." : ""}`,
       link: handIsUp ? "/lobby" : `/notion/${notion._id}`,
     });
   }

@@ -54,7 +54,7 @@ export function LobbyRoom({
           style={{ color: "var(--ink)" }}
         >
           {lookers === 0
-            ? "Nobody at the door"
+            ? "Nobody else looking around"
             : lookers === 1
               ? "1 person looking around"
               : `${lookers} people looking around`}

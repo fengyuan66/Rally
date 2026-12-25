@@ -250,7 +250,7 @@ export default function Home() {
   }
 
   return (
-    <main className="relative h-dvh w-dvw overflow-hidden">
+    <main className="relative h-[calc(100dvh-var(--top-strip,0px))] w-dvw overflow-hidden">
       <RallyMap
         statuses={statusPins}
         notions={notionPins}

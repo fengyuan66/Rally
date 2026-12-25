@@ -5,6 +5,7 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { AvailabilityGrid } from "@/components/AvailabilityGrid";
+import { clockTime } from "@/lib/clock";
 import {
   MAX_POLL_DATES,
   SLOT_MINUTE_CHOICES,
@@ -337,7 +338,7 @@ function QuickPickLayer({ notionId }: NotionOnlyProps) {
             <div>
               <p className="text-sm font-semibold">{slot.label}</p>
               <p className="text-xs text-neutral-500">
-                {new Date(slot.startTime).toLocaleString()} · {slot.pickCount}{" "}
+                {clockTime(slot.startTime)} · {slot.pickCount}{" "}
                 {slot.pickCount === 1 ? "pick" : "picks"}
               </p>
             </div>

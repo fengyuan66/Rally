@@ -92,9 +92,11 @@ describe("being invited is not being in", () => {
     await befriend(t, ana, ben);
     const notionId = await makeNotion(ana, { invite: [ben] });
     const invited = async (who: Person) => (await who.query(api.notions.get, { notionId }))?.isInvited;
-    expect([await invited(ben), await invited(cy)]).toEqual([true, false]);
+    expect(await invited(ben)).toBe(true);
+    // Where and when a private plan is stays hidden from anyone else, even with its address.
+    expect(await cy.query(api.notions.get, { notionId })).toBeNull();
     await answer(ben, false);
-    expect(await invited(ben)).toBe(false);
+    expect(await ben.query(api.notions.get, { notionId })).toBeNull();
   });
 
   test("the same invite is never sent twice, even after a no or after leaving", async () => {
