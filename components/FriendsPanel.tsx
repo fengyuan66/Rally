@@ -2,6 +2,7 @@
 
 import { ReactNode, useEffect, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
@@ -23,6 +24,7 @@ export function FriendsPanel() {
   const met = useQuery(api.friends.met);
   const blocked = useQuery(api.friends.listBlocked);
   const code = useQuery(api.friends.myCode);
+  const following = useQuery(api.supervision.following);
 
   const makeCode = useMutation(api.friends.makeCode);
   const request = useMutation(api.friends.request);
@@ -144,6 +146,38 @@ export function FriendsPanel() {
         <p role="status" className="rounded-lg bg-neutral-100 px-3 py-2 text-sm">
           {note}
         </p>
+      )}
+
+      {following && following.length > 0 && (
+        <section>
+          <p className={heading}>Following along</p>
+          <ul>
+            {following.map((s) => (
+              <li key={s._id} className="py-1.5">
+                <Link href={`/supervision/${s._id}`} className="block hover:underline">
+                  <span className="block truncate text-sm font-medium">
+                    {s.name} · {s.title}
+                  </span>
+                  <span
+                    className={`block text-xs ${s.late ? "font-semibold text-red-600" : "text-neutral-500"}`}
+                  >
+                    {s.late
+                      ? "Late to report"
+                      : s.homeSafe
+                        ? "Home safe"
+                        : {
+                            asked: "Asks you to follow along",
+                            accepted: "Not started yet",
+                            active: "On now",
+                            ended: "The plan is over, not home safe yet",
+                            declined: "",
+                          }[s.state]}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       {data && data.received.length > 0 && (
