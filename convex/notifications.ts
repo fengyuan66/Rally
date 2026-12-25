@@ -2,6 +2,7 @@ import { mutation, MutationCtx, query } from "./_generated/server";
 import { Doc, Id } from "./_generated/dataModel";
 import { isBlocked, loadCircle } from "./access";
 import { publicProfile, requireUserId } from "./identity";
+import { alertDevices, queueAlert } from "./push";
 
 // The inbox. Invites are answered through convex/invites.ts; this file holds the
 // notices around them, and the one function that sends any of it.
@@ -12,11 +13,16 @@ const UNREAD_LIMIT = 100;
 export type NotificationKind = Doc<"notifications">["kind"];
 
 /**
- * Tell someone something. Every feature calls this and nothing else writes to
- * `notifications`, so phone and browser alerts (J5) can be added right here.
+ * Tell someone something. Every feature calls this, and nothing else adds to
+ * `notifications`.
  *
  * `link` is a path inside Rally. Pass `fromUserId` whenever it is about a person:
  * nothing is sent if either of the two blocked the other, and null comes back.
+ *
+ * It also alerts the person's phone and browsers, if they turned that on. `text`
+ * never appears on the lock screen, because anyone can read that: the alert says
+ * something general for its kind. Pass `lockScreen` to say something better, and
+ * keep private details out of it. `alertForMs` drops an alert that is no use later.
  */
 export async function notify(
   ctx: MutationCtx,
@@ -26,13 +32,25 @@ export async function notify(
     text: string;
     link?: string;
     fromUserId?: Id<"users">;
+    lockScreen?: string;
+    alertForMs?: number;
   },
 ): Promise<Id<"notifications"> | null> {
+  const { lockScreen, alertForMs, ...notice } = args;
   if (args.link !== undefined && !/^\/(?!\/)/.test(args.link)) {
     throw new Error("A notification link must be a path inside Rally");
   }
   if (args.fromUserId && (await isBlocked(ctx, args.userId, args.fromUserId))) return null;
-  return await ctx.db.insert("notifications", { ...args, read: false, createdAt: Date.now() });
+  const alertTo = await alertDevices(ctx, args.userId);
+  const id = await ctx.db.insert("notifications", {
+    ...notice,
+    read: false,
+    createdAt: Date.now(),
+    alertState: alertTo.length > 0 ? "waiting" : "off",
+    alertTo,
+  });
+  if (alertTo.length > 0) await queueAlert(ctx, id, { lockScreen, alertForMs });
+  return id;
 }
 
 /** After a block, unread notices about each other stop counting. `list` hides them. */

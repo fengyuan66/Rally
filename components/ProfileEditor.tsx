@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useMutation } from "convex/react";
 import { useAuthActions } from "@convex-dev/auth/react";
@@ -8,6 +9,8 @@ import { useCurrentUser } from "@/lib/currentUser";
 import { ReviewStanding } from "@/components/ReviewStanding";
 import { IdCheckPanel } from "@/components/IdCheckPanel";
 import { PrivacySettings } from "@/components/PrivacySettings";
+import { AlertsSettings } from "@/components/AlertsSettings";
+import { useAlerts } from "@/lib/useAlerts";
 
 // Lets the signed-in user view and edit their own about-me profile
 // (plan.md section 2). It takes no userId: `api.users.me` reads the caller
@@ -15,6 +18,7 @@ import { PrivacySettings } from "@/components/PrivacySettings";
 export function ProfileEditor() {
   const { user } = useCurrentUser();
   const { signOut } = useAuthActions();
+  const { state: alerts, turnOff: turnOffAlerts } = useAlerts();
   const updateProfile = useMutation(api.users.updateProfile);
 
   const [editing, setEditing] = useState(false);
@@ -45,6 +49,12 @@ export function ProfileEditor() {
     } finally {
       setSaving(false);
     }
+  }
+
+  async function handleSignOut() {
+    // Alerts are for whoever is signed in, so they must not go on without them.
+    if (alerts === "on") await turnOffAlerts().catch(() => null);
+    await signOut();
   }
 
   function handleCancel() {
@@ -81,6 +91,17 @@ export function ProfileEditor() {
         <div className="mt-3 border-t border-neutral-200 pt-3">
           <PrivacySettings />
         </div>
+        <div className="mt-3 border-t border-neutral-200 pt-3">
+          <AlertsSettings />
+        </div>
+        <div className="mt-3 border-t border-neutral-200 pt-3 text-sm">
+          <Link href="/safehand" className="font-semibold text-blue-700 underline">
+            Safehand
+          </Link>
+          <p className="text-xs text-neutral-500">
+            For a hike or a late walk home: if you don’t respond in time, a friend is told.
+          </p>
+        </div>
         {/* The ID check lives on the profile because that is where the gate in
             the creation UI sends people (plan.md 3.5). */}
         <div className="mt-3 border-t border-neutral-200 pt-3">
@@ -88,11 +109,14 @@ export function ProfileEditor() {
         </div>
         <p className="mt-2 truncate text-xs text-neutral-400">{user.email}</p>
         <button
-          onClick={() => void signOut()}
+          onClick={() => void handleSignOut()}
           className="mt-2 w-full rounded-xl border border-neutral-300 py-1.5 text-sm font-semibold text-neutral-600"
         >
           Sign out
         </button>
+        {alerts === "on" && (
+          <p className="mt-1 text-xs text-neutral-500">Signing out also turns off alerts on this device.</p>
+        )}
       </div>
     );
   }
