@@ -57,6 +57,21 @@ Directions to pick up later:
 ## Later phase (mobile)
 react-native-maps + react-native-map-clustering + expo-location, once web MVP validates the core loop. See prior chat notes for full capability/limits breakdown of react-native-maps.
 
+## To do: safer walking routes (noted 2026-12-25)
+
+For the navigation rework, a session of its own. **Rally can send people through a forest.** Seen in northern
+Coquitlam: the 4.5 km, 54-minute walk from Parkway Boulevard to Town Centre Park appears to cut through woods.
+
+- **Cause:** `getWalkingRoute` in [convex/walking.ts](../convex/walking.ts) asks openrouteservice for the plain
+  `foot-walking` route and sends no preferences. That may use trails and footpaths, at any hour, and nothing on
+  the map says so.
+- **Why it matters:** lobby robots never pick a trail or remote forest to meet at, but the way there has no such
+  rule. It matters most after dark, for people meeting strangers, and for anyone under 18.
+- **To decide:** prefer streets always, or only after dark? Warn about a trail, or offer both routes? Should
+  Supervision and Safehand know the route?
+- **To check first:** whether openrouteservice can avoid trails, or only say which parts of a route are trails.
+- **Remember:** routes are kept for 7 days in `walkingRoutes`. Old ones must be dropped when the rules change.
+
 ## Open
 - Mapbox vs MapLibre vs Google Maps JS — leaning Mapbox GL JS / MapLibre GL JS on cost (Mapbox ~50-60% cheaper than Google at volume; MapLibre is free). Places no longer forces the decision: place data is decoupled from the tile renderer.
 

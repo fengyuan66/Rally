@@ -82,3 +82,31 @@ export function handExpiresAt(when: When, timeZone: string, now: number): number
   const monday = inDays(untilMonday, 0);
   return monday - now >= SHORTEST_MS ? monday : inDays(untilMonday + 7, 0);
 }
+
+/** Nobody should have to answer an invite while they are asleep. */
+const NIGHT_FROM_HOUR = 22;
+const MORNING_HOUR = 10;
+const EVENING_HOUR = 21;
+/** What is left between answering and the start, so that people can still get ready. */
+const NOTICE_MS = 2 * HOUR;
+const MIN_TO_ANSWER_MS = HOUR;
+
+/**
+ * When a robot's invite has to be answered: after half of the time left, but never
+ * more than half a day or in the last ten minutes. If that is at night there, it is
+ * ten the next morning instead, or nine the evening before when the plan is too early
+ * for that. A plan made at night for that same night leaves no better time.
+ */
+export function answerTime(startsAt: number, now: number, timeZone: string): number {
+  const half = Math.min(startsAt - 10 * MINUTE, now + Math.min(12 * HOUR, (startsAt - now) / 2));
+  const local = localDate(half, timeZone);
+  if (local.hour >= MORNING_HOUR && local.hour < NIGHT_FROM_HOUR) return half;
+
+  const inDays = (days: number, hour: number) =>
+    momentOf({ ...local, day: local.day + days, hour, minute: 0 }, timeZone);
+  const isBeforeMidnight = local.hour >= NIGHT_FROM_HOUR;
+  const morning = inDays(isBeforeMidnight ? 1 : 0, MORNING_HOUR);
+  if (morning <= startsAt - NOTICE_MS) return morning;
+  const evening = inDays(isBeforeMidnight ? 0 : -1, EVENING_HOUR);
+  return evening >= now + MIN_TO_ANSWER_MS ? evening : half;
+}

@@ -24,7 +24,7 @@ import { leaveInMinutesFor, MIN_YESES_MIN } from "../lib/notionJoin";
 import { localTime } from "../lib/openingHours";
 import { placeRegionAt } from "../lib/placeRegions";
 import { categoryById } from "../lib/places";
-import { handExpiresAt } from "../lib/when";
+import { answerTime, handExpiresAt } from "../lib/when";
 
 // Lobby robots: they look at the raised hands in one part of a city, draft plans
 // and invite people. The AI proposes and this file decides.
@@ -721,7 +721,7 @@ export const makePlan = internalMutation({
       awaitingOwner: true,
       invitedUserIds: [],
       minYeses: sensibleMinimum(idea.minYeses, userIds.length),
-      answerBy: answerTime(startsAt, now),
+      answerBy: answerTime(startsAt, now, timeZone),
     });
     const reason = say(idea.reason, SENTENCE_MAX) ?? "You all have a hand up in the Lobby at the same time.";
     for (const toUserId of userIds) {
@@ -737,11 +737,6 @@ export const makePlan = internalMutation({
 function sensibleMinimum(asked: number | null, people: number): number {
   const fits = asked !== null && Number.isInteger(asked) && asked >= MIN_YESES_MIN && asked <= people;
   return fits ? asked : Math.max(MIN_YESES_MIN, Math.ceil((people + 1) / 2));
-}
-
-/** Half of the time left, but never more than half a day or in the last ten minutes. */
-function answerTime(startsAt: number, now: number): number {
-  return Math.min(startsAt - 10 * MINUTE, now + Math.min(12 * HOUR, (startsAt - now) / 2));
 }
 
 /** The mood most of them share. "Surprise me" goes along with any other. */
