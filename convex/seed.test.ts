@@ -76,9 +76,17 @@ const handsSeenBy = async (who: Person) => {
 };
 
 describe("the ordinary run", () => {
+  test("marks every made-up plan as a test", async () => {
+    const t = setup();
+    await seed(t);
+    const { notions } = await everything(t);
+    expect(notions).toHaveLength(9);
+    for (const notion of notions) expect(notion).toHaveProperty("title", expect.stringMatching(/^\[TEST\] \S/));
+  });
+
   test("twice leaves the same rows with the same ids, and nothing extra", async () => {
     const t = setup();
-    expect(await seed(t)).toMatchObject({ users: 9, connected: null });
+    expect(await seed(t)).toMatchObject({ users: 15, connected: null });
     const first = await everything(t);
     vi.advanceTimersByTime(3 * HOUR);
     await seed(t);
@@ -306,7 +314,7 @@ describe("real accounts", () => {
     const before = about(await everything(t), real, other);
     await seed(t, "third@example.com");
     expect(about(await everything(t), real, other)).toEqual(before);
-    expect((await third.query(api.friends.list, {})).friends).toHaveLength(4);
+    expect((await third.query(api.friends.list, {})).friends).toHaveLength(6);
   });
 
   test("a real person under 18 in a demo plan is not joined by strangers", async () => {
@@ -345,8 +353,15 @@ describe("connecting one account", () => {
     vi.advanceTimersByTime(HOUR);
 
     const friends = await real.query(api.friends.list, {});
-    expect(friends.friends.map((f) => f.name)).toEqual(["Ava", "Ethan", "Maya", "Robin"]);
-    expect(friends.received.map((f) => f.name)).toEqual(["Sofia"]);
+    expect(friends.friends.map((f) => f.name)).toEqual([
+      "Ava",
+      "Ethan",
+      "Maya",
+      "Nina",
+      "Omar",
+      "Robin",
+    ]);
+    expect(friends.received.map((f) => f.name).sort()).toEqual(["Hana", "Sofia"]);
     const seen = (await handsSeenBy(real)).map(([name]) => name);
     expect(seen).toEqual(["Ethan", "Jonah", "Leo + Marcus", "Maya", "Priya", "Robin", "Sofia"]);
 
@@ -354,7 +369,13 @@ describe("connecting one account", () => {
     expect(invites.map((i) => [i.from!.name, i.safetyNote, i.refusal]).sort()).toEqual([
       ["Leo", true, null],
       ["Maya", false, null],
+      ["Nina", false, null],
+      ["Theo", true, null],
     ]);
+    const coquitlam = { ...NEARBY, lat: 49.2857, lng: -122.7906 };
+    const { groups } = await real.query(api.lobby.around, coquitlam);
+    const there = groups.flatMap((g) => g.people.map((p) => p.name)).sort();
+    expect(there).toEqual(["Felix", "Grace", "Hana", "Nina", "Omar", "Theo"]);
     expect((await real.query(api.parties.mine, {})).invites).toMatchObject([
       { people: [{ name: "Ava" }] },
     ]);
@@ -402,7 +423,7 @@ describe("connecting one account", () => {
 
     await seed(t, EMAIL);
     expect(sizes(await everything(t))).toEqual(size);
-    expect((await real.query(api.friends.list, {})).friends).toHaveLength(5);
+    expect((await real.query(api.friends.list, {})).friends).toHaveLength(7);
     expect((await real.query(api.parties.mine, {})).party!.people).toHaveLength(2);
     expect(await real.query(api.supervision.following, {})).toMatchObject([{ state: "active" }]);
   });
@@ -429,9 +450,10 @@ describe("connecting one account", () => {
     }
     await seed(t, EMAIL);
     const friends = (await real.query(api.friends.list, {})).friends.map((f) => f.name);
-    expect(friends).toEqual(["Ethan", "Maya", "Robin"]);
-    // Ava is in the skating plan, and Leo in the other two.
-    expect(await real.query(api.invites.mine, {})).toEqual([]);
+    expect(friends).toEqual(["Ethan", "Maya", "Nina", "Omar", "Robin"]);
+    // Ava is in the skating plan, and Leo in the other two. The rest are in Coquitlam.
+    const invites = await real.query(api.invites.mine, {});
+    expect(invites.map((i) => i.from!.name).sort()).toEqual(["Nina", "Theo"]);
     expect(await real.query(api.notions.mine, {})).toEqual([]);
     expect(await real.query(api.supervision.following, {})).toEqual([]);
   });

@@ -10,7 +10,7 @@ import { MoodId } from "../lib/moods";
 import { When } from "../lib/when";
 import { VENUES } from "./venues";
 
-// Demo people and plans in Victoria. Safe to run again and again:
+// Demo people and plans in Victoria and northern Coquitlam. Safe to run again and again:
 //
 //   npx convex run seed:seedVictoria '{}' --push
 //
@@ -67,6 +67,13 @@ const PEOPLE = {
   marcus: { name: "Marcus", blurb: "will try anything once" },
   // Under 18, so only their friends ever see them, whatever their hand says.
   robin: { name: "Robin", blurb: "skates, draws, has homework", age: 16 },
+  // In northern Coquitlam, the main testing site. The rest are in Victoria.
+  nina: { name: "Nina", blurb: "knows every bubble tea place in town", idVerified: true },
+  omar: { name: "Omar", blurb: "new to basketball, very keen" },
+  theo: { name: "Theo", blurb: "always hungry after class", idVerified: true },
+  grace: { name: "Grace", blurb: "theatre kid, all grown up", idVerified: true },
+  hana: { name: "Hana", blurb: "draws in parks", idVerified: true },
+  felix: { name: "Felix", blurb: "just moved to Burke Mountain" },
 } satisfies Record<string, DemoUser>;
 type Key = keyof typeof PEOPLE;
 const KEYS = Object.keys(PEOPLE) as Key[];
@@ -79,6 +86,8 @@ const FRIENDS: [Key, Key][] = [
   ["leo", "marcus"],
   ["robin", "maya"],
   ["robin", "ava"],
+  ["nina", "omar"],
+  ["theo", "grace"],
 ];
 /** Asked, not answered yet. */
 const FRIEND_REQUESTS: [from: Key, to: Key][] = [["jonah", "maya"]];
@@ -99,6 +108,21 @@ const HANDS: Partial<
   leo: { when: "weekend", mood: "chaotic", text: "Board games, the louder the better" },
   marcus: { when: "weekend", mood: "chaotic", text: "Board games, the louder the better" },
   robin: { when: "weekend", mood: "active", text: "Skate park on Saturday?" },
+  nina: { when: "now", mood: "food", text: "Bubble tea near the mall?" },
+  omar: { when: "tonight", mood: "active", text: "Shooting hoops at Town Centre", openTo: "friends" },
+  theo: { when: "tonight", mood: "food", text: "Late dinner, not fussy" },
+  grace: { when: "weekend", mood: "surprise", text: "A show, a film, anything" },
+  hana: { when: "weekend", mood: "productive", text: "Sketching outside", openTo: "strangers" },
+  felix: { when: "weekend", mood: "active", text: "Show me around Burke Mountain" },
+};
+/** Where a hand is, as a venue number. Those not listed are at the venue with their own number. */
+const HAND_AT: Partial<Record<Key, number>> = {
+  nina: 16,
+  omar: 11,
+  theo: 13,
+  grace: 12,
+  hana: 14,
+  felix: 15,
 };
 const PARTY: Key[] = ["leo", "marcus"];
 
@@ -173,6 +197,35 @@ function demoNotions(now: number) {
       venue: 4,
       type: "private",
       members: ["maya", "robin", "ava"],
+    },
+    "town-centre-hoops": {
+      title: "Hoops at Town Centre",
+      blurb: "Half court, all levels, nobody keeps score.",
+      mood: "active",
+      venue: 11,
+      type: "public",
+      members: ["nina", "omar"],
+      startsAt: snackRun,
+    },
+    // Gathering yeses: one short, like the snack run.
+    "bubble-tea-run": {
+      title: "Bubble tea run",
+      blurb: "Everyone picks a drink for someone else.",
+      mood: "food",
+      venue: 16,
+      type: "public",
+      members: ["theo", "grace"],
+      minYeses: 3,
+      answerBy: snackRun - DAY,
+      startsAt: snackRun,
+    },
+    "burke-mountain-sketching": {
+      title: "Sketching on Burke Mountain",
+      blurb: "Bring a pencil. Talent not needed.",
+      mood: "productive",
+      venue: 15,
+      type: "public",
+      members: ["hana", "felix"],
     },
   } satisfies Record<string, DemoNotion>;
 }
@@ -337,6 +390,8 @@ async function seedNotions(ctx: MutationCtx, ids: Ids, now: number): Promise<Not
       // Someone may have passed the link on already.
       inviteCode: existing?.inviteCode ?? newInviteCode(),
       ...fields,
+      // So that nobody takes a made-up plan for a real one.
+      title: `[TEST] ${demo.title}`,
       demoKey,
     };
     // Replaced, not patched, so a plan that fell through last time starts afresh.
@@ -428,7 +483,7 @@ async function seedLobby(ctx: MutationCtx, ids: Ids, now: number) {
       continue;
     }
     // Someone in a party is wherever the first of them is.
-    const venue = VENUES[PARTY.includes(key) ? KEYS.indexOf(PARTY[0]) : index];
+    const venue = VENUES[PARTY.includes(key) ? KEYS.indexOf(PARTY[0]) : (HAND_AT[key] ?? index)];
     const row = {
       userId: ids[key],
       mood: hand.mood,
@@ -747,7 +802,9 @@ async function addSupervision(
 // Connecting one real account, only when asked to
 // ---------------------------------------------------------------------------
 
-const CONNECTED_FRIENDS: Key[] = ["maya", "ethan", "ava", "robin"];
+const CONNECTED_FRIENDS: Key[] = ["maya", "ethan", "ava", "robin", "nina", "omar"];
+/** Strangers who would like to be friends. */
+const CONNECTED_REQUESTS: Key[] = ["sofia", "hana"];
 
 /**
  * Lets one real account in on the demo: friends, a friend request, invites from a
@@ -802,8 +859,12 @@ async function connect(
   }
 
   await invite("market-snack-run", "leo", "We’re one short, and you seem fun.");
-  if ((await allowed("sofia")) && !(await friendshipBetween(ctx, ids.sofia, me._id))) {
-    await setFriendship(ctx, ids.sofia, me._id, "pending", now);
+  await invite("town-centre-hoops", "nina", "We need one more to make teams.");
+  await invite("bubble-tea-run", "theo", "One more and it’s on.");
+  for (const key of CONNECTED_REQUESTS) {
+    if ((await allowed(key)) && !(await friendshipBetween(ctx, ids[key], me._id))) {
+      await setFriendship(ctx, ids[key], me._id, "pending", now);
+    }
   }
   await setMember(ctx, notions["board-game-night"], me._id, {
     role: "member",
